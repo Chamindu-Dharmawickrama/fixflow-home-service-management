@@ -182,7 +182,7 @@ A walk-through for a video or a live demonstration, with exact clicks, is in [do
 - **Email has no retry queue**, and a log-only email is recorded as logged, never sent. Quotation expiry and invoice overdue are applied when the data is next read.
 - **Not built:** email-address change, account deletion, file uploads, a full notifications page.
 - **Release status:** the production demo has not been released; the hosted preview has the base data only. The Google sign-in was checked by hand on the preview. **Real SMTP delivery has not been checked yet** (the preview sends no email); the email code is covered by the automated tests with the log transport.
-- **Dependency advisories:** `npm audit --omit=dev` currently reports advisories in Next.js 16.4.x and in a Prisma CLI dependency (`effect`). They have not been upgraded yet, and should be before any public launch.
+- **Dependency advisories:** `npm audit --omit=dev` currently reports advisories in packages reached through the Prisma CLI (`effect` and `cross-spawn`). They have not been upgraded yet, and should be before any public launch.
 - **Test coverage notes:** the suites ran on Windows with Chromium, Firefox and WebKit (mobile widths are emulated; no real phone or Safari). A few older end-to-end tests are known to be flaky under load.
 
 ## Project status and contribution scope

@@ -28,6 +28,8 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   // Project instructions live in CLAUDE.md; do not let `next dev` generate competing AGENTS.md files.
   agentRules: false,
+  // `next dev` tells a coding agent when the installed version has a published security advisory.
+  experimental: { agentUpgrade: "security" },
   transpilePackages: ["@fixflow/shared"],
   // CSP and the other security headers on every page and file (T25, D-113). The API's answers through
   // the proxy below are left alone: they carry the API's own (helmet) headers.

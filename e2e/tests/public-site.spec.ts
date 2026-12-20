@@ -239,7 +239,8 @@ test.describe("service list", () => {
     await expect(page.getByRole("link", { name: "AC Routine Maintenance" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Washing Machine Repair" })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Home Deep Cleaning" })).toHaveCount(0);
-    await expect(page.getByRole("status")).toContainText(
+    // Filtered: Next's development indicator is a second status element while it is rendering.
+    await expect(page.getByRole("status").filter({ hasText: "Showing" })).toContainText(
       /Showing 2 of \d+ services in Air conditioning/,
     );
 

@@ -180,8 +180,9 @@ Decorative colours (`border`, `*-edge`) carry no meaning on their own and are ex
 |---|---|---|
 | Interface and all numbers | **Inter** (variable, 100–900) | Tabular numerals (`tabular-nums`) for money, references, dates in tables and counters |
 | Page titles, dialog titles, the wordmark, marketing headlines | **Bricolage Grotesque** (variable, 200–800) | Gives the product a voice that Inter alone would not; used at 20 px and above only |
+| Headings on the home page | **Manrope** (variable, 200–800), set in 700 | Replaces Bricolage Grotesque inside the home page's content (`.home-headings`); the header and footer keep it |
 
-Both are self-hosted woff2 files in `apps/web/src/app/fonts/` (SIL Open Font License; licences alongside), loaded with `next/font/local`, so there is no font request at build time or in the browser. Latin subset only.
+All three are self-hosted woff2 files in `apps/web/src/app/fonts/` (SIL Open Font License; licences alongside), loaded with `next/font/local`, so there is no font request at build time or in the browser. Latin subset only.
 
 | Class | Size / line height | Use |
 |---|---|---|
@@ -226,6 +227,7 @@ Tailwind's breakpoints are used unchanged. Screens are verified at **360, 768, 1
 | Experience | Layout |
 |---|---|
 | **Marketing** (`PublicLayout`) | White header (64 px) with business identity, inline links from `lg` (a menu below it), primary call to action. Full-bleed bands alternating white and `page`, content in `max-w-7xl`, generous vertical rhythm (`py-12`/`lg:py-16`). Deep-navy footer with contact, service area, "Powered by FixFlow" and the demo notice. |
+| **Marketing decoration** (home page) | Decorative layers are `aria-hidden` and built from tokens only: `bg-dot-grid` / `bg-dot-grid-on-dark` (utilities in `globals.css`, usually faded with a mask), blurred token-colour glows that drift with `animate-drift` (`motion-safe:` only, never on content), gradient edges and icon tiles from `accent` to `brand`. The `deep` `Section` tone is a `brand-deep` band (`data-surface="dark"`; text `surface` / `nav-text`, labels `accent-fill`). `SectionEyebrow` is the small uppercase label above a section heading. Cards on the home page lift by 4 px on hover. |
 | **Auth** (`AuthLayout`) | Centred 448 px form card on `page`; from `lg` a left brand panel (`brand-deep` to `brand` gradient) with the logo, one headline and three product facts. |
 | **Admin** (`AdminShell`) | 256 px deep-navy sidebar from `lg` with grouped navigation and the signed-in user; 64 px top bar with context, notifications and user menu; dense but readable content in `max-w-7xl` with `gap-6`; below `lg` the sidebar is a drawer opened from the top bar. |
 | **Portal** (`PortalShell`) | 64 px light top bar, navigation inline from `lg` and a drawer below; one comfortable column of cards (`max-w-5xl`). Deliberately calmer than the admin: customers come to check on one job. |

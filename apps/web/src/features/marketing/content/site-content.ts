@@ -23,7 +23,13 @@ export type ContentIcon =
   | "shield-check";
 
 export const HERO = {
+  /** The small label above the headline. */
+  eyebrow: "One clear process for every job",
   headline: "Home repairs and maintenance, handled from first request to final invoice",
+  /** The part of the headline drawn with the gradient and the underline; it must occur in `headline`. */
+  headlineHighlight: "first request to final invoice",
+  /** The chip on the photograph. */
+  photoChip: "Follow every step online",
   lead: "Tell us what needs fixing. We review your request, send a written quotation, schedule the visit and invoice you when the work is done. You can follow every step online.",
   primaryCta: "Request a service",
   secondaryCta: "Browse services",
@@ -32,6 +38,22 @@ export const HERO = {
   accountHint: "You will sign in or create a free account first, so you can follow your request.",
   /** Labels the example card in the hero, so it is never mistaken for a real customer's record. */
   exampleLabel: "Example of what you see in your account",
+} as const;
+
+/** The small labels above the homepage's section headings. */
+export const SECTION_EYEBROWS = {
+  services: "Services",
+  howItWorks: "The process",
+  trust: "Our commitments",
+  faq: "FAQ",
+  contact: "Get in touch",
+} as const;
+
+/** The FAQ's pointer to the contact details further down the homepage. */
+export const FAQ_CONTACT_PROMPT = {
+  title: "Still have a question?",
+  description: "Our phone number and email address are just below.",
+  linkLabel: "See how to reach us",
 } as const;
 
 /** The four stages of the example card in the hero, with the status the real screens show for each. */

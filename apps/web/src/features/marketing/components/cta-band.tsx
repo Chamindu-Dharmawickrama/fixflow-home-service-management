@@ -32,6 +32,14 @@ export function CtaBand() {
         aria-hidden="true"
         className="absolute inset-0 -z-10 bg-linear-to-r from-brand-deep via-brand-deep/60 to-transparent"
       />
+      <div
+        aria-hidden="true"
+        className="absolute top-1/2 -right-24 -z-10 size-[28rem] -translate-y-1/2 rounded-full bg-accent/40 blur-3xl motion-safe:animate-drift"
+      />
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 -z-10 bg-dot-grid-on-dark [mask-image:linear-gradient(to_right,black,transparent_60%)]"
+      />
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 py-14 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8 lg:py-20">
         <SectionHeading
           id="cta-heading"

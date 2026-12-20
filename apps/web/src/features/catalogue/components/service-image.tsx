@@ -49,7 +49,13 @@ export function ServiceImage({
           className,
         )}
       >
-        <Image src={bundled.photo.src} alt="" fill sizes={sizes} className="object-cover" />
+        <Image
+          src={bundled.photo.src}
+          alt=""
+          fill
+          sizes={sizes}
+          className="object-cover transition-transform duration-300 ease-standard group-hover/card:scale-105"
+        />
       </span>
     );
   }

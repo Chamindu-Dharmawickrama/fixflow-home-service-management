@@ -39,7 +39,8 @@ export function ServiceCard({
     <Card
       className={cn(
         "relative flex flex-col overflow-hidden",
-        href && "transition-shadow duration-150 ease-standard hover:shadow-md",
+        href &&
+          "group/card transition-[box-shadow,transform] duration-150 ease-standard hover:-translate-y-1 hover:shadow-lg",
         className,
       )}
     >

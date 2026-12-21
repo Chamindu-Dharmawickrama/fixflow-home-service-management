@@ -6,6 +6,7 @@ import {
 } from "@fixflow/shared";
 
 import type { PrismaClient } from "../lib/db.js";
+import { createLocalTechnician, signInAs } from "./auth-helpers.js";
 import type { TestAppOverrides } from "./build-test-app.js";
 import {
   createQuotation,
@@ -24,7 +25,8 @@ import {
 
 /**
  * What the work-order integration tests start from: the quotation world (two customers, an admin, two
- * services, everyone signed in) plus three technicians, and helpers that make a job the real way (a
+ * services, everyone signed in) plus three technicians (Jordan and Sam can sign in, and are signed
+ * in: only the technician on a job starts and completes it, D-120), and helpers that make a job the real way (a
  * request, a sent quotation, the customer's acceptance, the admin's conversion) or insert one in an
  * exact state. The test clock starts at 2 March 2026, 04:00 in New York, so "3 March" is tomorrow.
  */
@@ -32,23 +34,37 @@ import {
 export const ADMIN_WORK_ORDERS = "/api/v1/admin/work-orders";
 export const ADMIN_QUOTATION_ROUTES = "/api/v1/admin/quotations";
 export const BUSINESS_ZONE = "America/New_York";
+/** The technician area's job endpoints (D-120). */
+export const TECHNICIAN_JOBS = "/api/v1/technician/jobs";
+export const JORDAN_SIGN_IN = "jordan@tech.example.test";
+export const SAM_SIGN_IN = "sam@tech.example.test";
 
 export async function workOrderWorld(prisma: PrismaClient, options: TestAppOverrides = {}) {
   const w = await quotationWorld(prisma, options);
-  const jordan = await createTechnician(prisma, {
+  const jordan = await createLocalTechnician(prisma, JORDAN_SIGN_IN, {
     name: "Jordan Lee",
     calendarColor: "blue",
     phone: "(212) 555-0151",
     email: "jordan.lee@coolbreeze.test",
     notes: "Senior technician. Do not send to the Larkspur Lane job.",
   });
-  const sam = await createTechnician(prisma, { name: "Sam Ortiz", calendarColor: "green" });
+  const sam = await createLocalTechnician(prisma, SAM_SIGN_IN, {
+    name: "Sam Ortiz",
+    calendarColor: "green",
+  });
   const retired = await createTechnician(prisma, {
     name: "Rae Retired",
     calendarColor: "amber",
     isActive: false,
   });
-  return { ...w, jordan, sam, retired };
+  return {
+    ...w,
+    jordan,
+    sam,
+    retired,
+    jordanCookie: await signInAs(w.app, JORDAN_SIGN_IN),
+    samCookie: await signInAs(w.app, SAM_SIGN_IN),
+  };
 }
 
 export type WorkOrderWorld = Awaited<ReturnType<typeof workOrderWorld>>;
@@ -204,3 +220,58 @@ export function bookedJob(
 
 // Re-exported so a test file imports its fixtures from one place.
 export { createQuotation, createServiceRequest };
+
+/**
+ * Posts a technician's transition (`START` or `COMPLETE`) to the technician area, as Jordan unless
+ * told otherwise (D-120).
+ */
+export function technicianTransition(
+  w: WorkOrderWorld,
+  id: string,
+  body: object,
+  cookie: string = w.jordanCookie,
+) {
+  return w.client.post(`${TECHNICIAN_JOBS}/${id}/transitions`, { cookie }).send(body);
+}
+
+/** The completion summary the technician helpers send. */
+export const TEST_COMPLETION_NOTE =
+  "Replaced the run capacitor and re-gassed the system. The unit now cools to 68 degrees.";
+
+/** Starts a scheduled job as its technician, through the endpoint; fails the test if refused. */
+export async function startAsTechnician(w: WorkOrderWorld, id: string, cookie = w.jordanCookie) {
+  const response = await technicianTransition(
+    w,
+    id,
+    { action: "START", expectedStatus: WorkOrderStatus.SCHEDULED },
+    cookie,
+  );
+  if (response.status !== 200) {
+    throw new Error(`Starting ${id} failed with ${response.status}`);
+  }
+  return response;
+}
+
+/** Completes a job under way as its technician, through the endpoint; fails the test if refused. */
+export async function completeAsTechnician(
+  w: WorkOrderWorld,
+  id: string,
+  extra: { completionNote?: string; internalNote?: string } = {},
+  cookie = w.jordanCookie,
+) {
+  const response = await technicianTransition(
+    w,
+    id,
+    {
+      action: "COMPLETE",
+      expectedStatus: WorkOrderStatus.IN_PROGRESS,
+      completionNote: extra.completionNote ?? TEST_COMPLETION_NOTE,
+      ...(extra.internalNote !== undefined && { internalNote: extra.internalNote }),
+    },
+    cookie,
+  );
+  if (response.status !== 200) {
+    throw new Error(`Completing ${id} failed with ${response.status}`);
+  }
+  return response;
+}

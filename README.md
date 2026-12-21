@@ -1,6 +1,6 @@
 # FixFlow
 
-**FixFlow is a web application that helps a small home-service business run its day-to-day work, from a customer's first request to the recorded payment.** A customer asks for a service and approves a quotation; the business reviews the request, schedules and completes the job, issues an invoice and records the payment. It has a public website, a business admin dashboard and a customer portal in one application.
+**FixFlow is a web application that helps a small home-service business run its day-to-day work, from a customer's first request to the recorded payment.** A customer asks for a service and approves a quotation; the business reviews the request and schedules the job with a technician, the technician starts and completes it from their own account, and the business issues an invoice and records the payment. It has a public website, a business admin dashboard, a customer portal and a technician area in one application.
 
 It was built as a **self-initiated portfolio project** for one fictional business, _CoolBreeze Home Services_. It is not a commissioned system, has no clients, and every person, address, price and amount in the demo is fictional. [More on its status](#project-status-and-contribution-scope).
 
@@ -17,7 +17,7 @@ flowchart LR
   Q --> D{"Customer<br/>decides"}
   D -->|accepts| W["Business creates the job<br/>and schedules a technician"]
   D -->|declines| RV
-  W --> C["Job in progress,<br/>then completed"]
+  W --> C["Technician starts the job,<br/>reports progress, completes it"]
   C --> I["Business issues<br/>an invoice (PDF)"]
   I --> P["Business records<br/>the payment"]
 ```
@@ -46,19 +46,21 @@ One more, of the scheduling calendar: [`docs/screenshots/07-job-calendar-week.pn
 
 **Customer portal** (`/portal`): register with email and password or Google; send a service request (a saved or typed address, a preferred day and time window); follow its status and history; read a quotation, **accept or decline** it; see scheduled and completed jobs with the technician's first name; see invoices, the balance and the payments received, **download the PDF**; keep a profile and service addresses. Notifications in the app and by email.
 
-**Business admin dashboard** (`/app`): a dashboard of live figures and a needs-attention queue; the **request queue** with search, filters and notes (internal or shared with the customer); the **quotation builder** (line items, discount, tax, live totals, send, replace, void); **jobs** created from accepted quotations; **scheduling** with technician resources and an overlap check; a **calendar** (week, day, agenda); the job lifecycle (start, complete with a customer summary, send back for a new time, cancel); **invoices** from completed jobs (issue, void, print, PDF); **manual payment records** with corrections by void; a customer directory with internal notes; CSV exports of requests, jobs and invoices; settings for the business and the service catalogue.
+**Technician area** (`/technician`): for technicians the business has given sign-in access, laid out for a phone. **My jobs** (the visits booked with them, soonest first) and **Completed** (their finished work); each job with the address and access notes, the customer's name and phone, and the agreed work without prices; **start** and **complete** the job (only the technician on a job can), write **progress updates** and **report issues** (every admin is notified; customers never see either); a **profile** with their details, job counts and a password change. In-app notifications when a job is given to them, moved, taken away or cancelled.
+
+**Business admin dashboard** (`/app`): a dashboard of live figures and a needs-attention queue; the **request queue** with search, filters and notes (internal or shared with the customer); the **quotation builder** (line items, discount, tax, live totals, send, replace, void); **jobs** created from accepted quotations; **scheduling** with technician resources and an overlap check; a **calendar** (week, day, agenda); the job lifecycle (send back for a new time, cancel; starting and completing are the technician's), with the technician's progress updates and issue reports on each job; **technician sign-in access** (an email and a temporary password, a new password, turn off and on); **invoices** from completed jobs (issue, void, print, PDF); **manual payment records** with corrections by void; a customer directory with internal notes; CSV exports of requests, jobs and invoices; settings for the business and the service catalogue.
 
 **Engineering qualities that run through all of it:** every total, status, reference and timestamp is decided on the server; role _and_ ownership are enforced on every endpoint; a business change commits together with its history and notification, and emails are sent only afterwards; duplicate submissions and races are handled with locks, conditional updates and database constraints; money is decimal arithmetic, never floats; times are stored in UTC and shown in the business's time zone. [Architecture](docs/ARCHITECTURE.md) explains each.
 
 ### Explicitly out of scope
 
-FixFlow does **not** include, and does not pretend to include: multiple businesses or tenants (it serves one), subscriptions or billing for using FixFlow, a payment gateway or any card data (payments are manual records of money received elsewhere), technician logins, route optimisation or live location, native mobile apps, accounting or tax filing, payroll or procurement, SMS or WhatsApp messages, reviews or marketing campaigns, a workflow builder, AI features, and file uploads. Ideas for the future are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#14-known-limitations-and-future-work) and are not implemented.
+FixFlow does **not** include, and does not pretend to include: multiple businesses or tenants (it serves one), subscriptions or billing for using FixFlow, a payment gateway or any card data (payments are manual records of money received elsewhere), technician self-registration (only the business gives a technician sign-in), route optimisation or live location, native mobile apps, accounting or tax filing, payroll or procurement, SMS or WhatsApp messages, reviews or marketing campaigns, a workflow builder, AI features, and file uploads. Ideas for the future are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#14-known-limitations-and-future-work) and are not implemented.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  B[Browser] -->|"pages: / , /app/* , /portal/*"| W["Next.js web app<br/>(Vercel)"]
+  B[Browser] -->|"pages: / , /app/* , /portal/* , /technician/*"| W["Next.js web app<br/>(Vercel)"]
   B -->|"/api/v1/* (same origin)"| W
   W -->|"rewrite to the API"| A["Express API<br/>(Render)"]
   A --> P[(PostgreSQL<br/>Neon, via Prisma)]
@@ -70,7 +72,7 @@ The browser only ever talks to the web origin, which proxies `/api/v1/*` to the 
 
 | Choice                                                       | Why                                                                                                                                         |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Next.js (App Router) + TypeScript (strict)**               | One application for three experiences; server-rendered reads, typed end to end                                                              |
+| **Next.js (App Router) + TypeScript (strict)**               | One application for four experiences; server-rendered reads, typed end to end                                                               |
 | **Tailwind CSS + shadcn-style components on Radix + Lucide** | Design tokens declared once; accessible, keyboard-operable primitives                                                                       |
 | **Express 5 API + Zod**                                      | The server is the authority; strict request schemas; a clear layer for business rules and transactions                                      |
 | **PostgreSQL (Neon) + Prisma**                               | Relational integrity: partial unique indexes and CHECK constraints enforce the rules that matter (one live invoice per job, no overpayment) |
@@ -111,19 +113,19 @@ Open http://localhost:3000, then **Sign in** ([demo accounts](#demo-accounts)). 
 
 Every variable, with its default and a comment, is in [`apps/server/.env.example`](apps/server/.env.example) and [`apps/web/.env.example`](apps/web/.env.example). Both apps start with no file at all for the UI alone; the API validates its environment at start-up and exits naming each bad variable (never its value). The ones you are most likely to touch:
 
-| Variable                                                          | App       | What it does                                                                                                                |
-| ----------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`, `DIRECT_DATABASE_URL`                             | API       | The running API's connection and the migrations' connection (the same locally; on Neon the pooled and the direct URL)       |
-| `TEST_DATABASE_URL`                                               | API       | The integration tests' database. They **empty** it; the test utilities refuse to touch any other                            |
-| `SESSION_SECRET`                                                  | API       | HMAC key for session and reset-link hashes (32+ characters). Required in production                                         |
-| `ADMIN_EMAILS`                                                    | API       | The only emails that can be the business admin. The demo admin `admin@demo.fixflow.test` must be listed                     |
-| `DEMO_ADMIN_PASSWORD`, `DEMO_CUSTOMER_PASSWORD`                   | API       | The demo accounts' passwords, used by the seed                                                                              |
-| `DEMO_MODE`                                                       | API       | `true` on a public demo: locks the shared demo accounts' passwords and the business identity, adds write and sign-up limits |
-| `GOOGLE_CLIENT_ID` / `NEXT_PUBLIC_GOOGLE_CLIENT_ID`               | API / web | Google Sign-In (blank switches it off; email and password still work)                                                       |
-| `EMAIL_TRANSPORT`, `EMAIL_FROM`, `SMTP_*`                         | API       | `log` (default) writes each email to `.data/outbox/`; `smtp` delivers. Production needs all of them                         |
-| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`              | API       | Distributed rate limiting; required in production, blank locally                                                            |
-| `API_INTERNAL_URL`                                                | web       | Where the Next.js server reaches the API (default `http://localhost:4000`)                                                  |
-| `NEXT_PUBLIC_DEMO_MODE` and the two `NEXT_PUBLIC_DEMO_*_PASSWORD` | web       | Show the "Demo accounts" panel with the published demo passwords                                                            |
+| Variable                                                                    | App       | What it does                                                                                                                |
+| --------------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`, `DIRECT_DATABASE_URL`                                       | API       | The running API's connection and the migrations' connection (the same locally; on Neon the pooled and the direct URL)       |
+| `TEST_DATABASE_URL`                                                         | API       | The integration tests' database. They **empty** it; the test utilities refuse to touch any other                            |
+| `SESSION_SECRET`                                                            | API       | HMAC key for session and reset-link hashes (32+ characters). Required in production                                         |
+| `ADMIN_EMAILS`                                                              | API       | The only emails that can be the business admin. The demo admin `admin@demo.fixflow.test` must be listed                     |
+| `DEMO_ADMIN_PASSWORD`, `DEMO_CUSTOMER_PASSWORD`, `DEMO_TECHNICIAN_PASSWORD` | API       | The demo accounts' passwords, used by the seed                                                                              |
+| `DEMO_MODE`                                                                 | API       | `true` on a public demo: locks the shared demo accounts' passwords and the business identity, adds write and sign-up limits |
+| `GOOGLE_CLIENT_ID` / `NEXT_PUBLIC_GOOGLE_CLIENT_ID`                         | API / web | Google Sign-In (blank switches it off; email and password still work)                                                       |
+| `EMAIL_TRANSPORT`, `EMAIL_FROM`, `SMTP_*`                                   | API       | `log` (default) writes each email to `.data/outbox/`; `smtp` delivers. Production needs all of them                         |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`                        | API       | Distributed rate limiting; required in production, blank locally                                                            |
+| `API_INTERNAL_URL`                                                          | web       | Where the Next.js server reaches the API (default `http://localhost:4000`)                                                  |
+| `NEXT_PUBLIC_DEMO_MODE` and the three `NEXT_PUBLIC_DEMO_*_PASSWORD`         | web       | Show the "Demo accounts" panel with the published demo passwords                                                            |
 
 **Email locally.** With the default `log` transport nothing is delivered: each email is written as a `.txt` and `.html` file to `.data/outbox/` and recorded as "logged", never "sent". Addresses on reserved domains (`.test`, `example.com`) always use it, so the demo can never email a stranger.
 
@@ -134,7 +136,7 @@ Every variable, with its default and a comment, is in [`apps/server/.env.example
 | `npm run db:test:up` / `db:test:down`   | Start / stop the local PostgreSQL (`docker-compose.yml`, port 5433)                                                                                                  |
 | `npm run db:deploy`                     | Apply the existing migrations (`prisma migrate deploy`): the only way schema changes reach a shared database                                                         |
 | `npm run db:migrate -- --name <change>` | Create and apply a migration to the **development** database                                                                                                         |
-| `npm run db:seed`                       | Idempotent base data: the business settings, five services, three technicians, three demo accounts                                                                   |
+| `npm run db:seed`                       | Idempotent base data: the business settings, five services, three technicians, four demo accounts                                                                    |
 | `npm run db:seed:demo`                  | The base seed, then the demo dataset into an empty business, then the invariant checker                                                                              |
 | `npm run db:verify-demo`                | Check the demo data against 18 invariants (read-only)                                                                                                                |
 | `npm run db:reset-demo`                 | **Empties** the demo database and reloads it. Refuses unless `DEMO_MODE=true` and `CONFIRM_DEMO_RESET` is the database's name; never runs against the test databases |
@@ -153,7 +155,9 @@ npm run test:e2e             # Playwright: the main journey on Chromium, Firefox
                              # journeys, a keyboard-only journey, an accessibility sweep of every screen at 360/768/1024/1440 px
 ```
 
-**Last full run** (2026-11-21, in a fresh clone following this README): format, lint, typecheck and build pass; unit tests 331 (shared) + 2,342 (API) + 2,398 (web, plus 1 skipped); integration tests 2,250 in 58 files (about 12 minutes). The end-to-end suite (about 900 tests across three browser engines) was last run in full during the quality-hardening work, in four runs none of which was entirely green because of a few known flaky older tests; it was not re-run for the documentation, apart from the screenshot script. `npm run test:e2e` starts its own API, web apps and databases (`fixflow_e2e`, `fixflow_e2e_showcase`) on ports 3000, 3001, 4000 and 4100, so stop `npm run dev` first. What each suite covers, and why, is in [Architecture, testing strategy](docs/ARCHITECTURE.md#13-testing-strategy). The integration tests include an **authorization matrix** that probes every registered route (84) as a visitor, a customer and an admin, a **customer DTO leak test** that searches whole responses for internal data, and concurrency tests for the races that matter (double acceptance, two payments for one balance, two bookings of one technician).
+**Latest run** (2026-12-21, after adding the technician area): unit tests 337 (shared) + 2,364 (API) + 2,420 (web, plus 1 skipped), integration tests 2,395 in 60 files, typecheck and build pass; the Chromium end-to-end suite had 681 passing, 7 skipped and 5 home-page tests failing on a decorative animation added in the home page redesign (not yet fixed). Firefox and WebKit were not re-run.
+
+**Previous full run** (2026-11-21, in a fresh clone following this README): format, lint, typecheck and build pass; unit tests 331 (shared) + 2,342 (API) + 2,398 (web, plus 1 skipped); integration tests 2,250 in 58 files (about 12 minutes). The end-to-end suite (about 900 tests across three browser engines) was last run in full during the quality-hardening work, in four runs none of which was entirely green because of a few known flaky older tests; it was not re-run for the documentation, apart from the screenshot script. `npm run test:e2e` starts its own API, web apps and databases (`fixflow_e2e`, `fixflow_e2e_showcase`) on ports 3000, 3001, 4000 and 4100, so stop `npm run dev` first. What each suite covers, and why, is in [Architecture, testing strategy](docs/ARCHITECTURE.md#13-testing-strategy). The integration tests include an **authorization matrix** that probes every registered route (93) as a visitor, a customer, an admin and a technician, a **customer DTO leak test** that searches whole responses for internal data, and concurrency tests for the races that matter (double acceptance, two payments for one balance, two bookings of one technician).
 
 **CI** (`.github/workflows`): format, lint, typecheck, unit tests, integration tests against a PostgreSQL service and a build on every push to `main` and every pull request; an end-to-end job on Chromium; a nightly three-engine run; and the daily demo reset (off until enabled).
 
@@ -165,11 +169,12 @@ npm run test:e2e             # Playwright: the main journey on Chromium, Firefox
 
 Ordinary accounts with local passwords; there is no special demo sign-in. With `NEXT_PUBLIC_DEMO_MODE=true` the sign-in page has a **Demo accounts** panel that fills in the real form.
 
-| Account                      | Email                      | Password (local development values) | What it can do                                                                                                                            |
-| ---------------------------- | -------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Business admin: Morgan Reyes | `admin@demo.fixflow.test`  | `DemoAdmin-2026!`                   | Runs the business: requests, quotations, jobs, scheduling, invoices, payments, dashboard, exports                                         |
-| Customer: Alex Morgan        | `alex.morgan@example.test` | `DemoCustomer-2026!`                | Sends requests, answers quotations, follows jobs and pays invoices. In the demo data Alex has a quotation to answer and an invoice to pay |
-| Customer: Priya Shah         | `priya.shah@example.test`  | `DemoCustomer-2026!`                | A second customer, to see that customers only ever see their own records                                                                  |
+| Account                      | Email                        | Password (local development values) | What it can do                                                                                                                                                                    |
+| ---------------------------- | ---------------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Business admin: Morgan Reyes | `admin@demo.fixflow.test`    | `DemoAdmin-2026!`                   | Runs the business: requests, quotations, jobs, scheduling, technicians and their sign-in, invoices, payments, dashboard, exports                                                  |
+| Customer: Alex Morgan        | `alex.morgan@example.test`   | `DemoCustomer-2026!`                | Sends requests, answers quotations, follows jobs and pays invoices. In the demo data Alex has a quotation to answer and an invoice to pay                                         |
+| Customer: Priya Shah         | `priya.shah@example.test`    | `DemoCustomer-2026!`                | A second customer, to see that customers only ever see their own records                                                                                                          |
+| Technician: Jordan Lee       | `jordan.lee@coolbreeze.test` | `DemoTechnician-2026!`              | Sees the jobs assigned to him and his finished work, starts and completes them, writes progress updates and reports issues. Only the technician on a job can start or complete it |
 
 These passwords are **published on purpose** and belong to a throwaway local database; a hosted demo uses different values. **Safe demo use:** all data is fictional, and anyone using the shared admin account can read what other visitors enter, so please enter only fictional details. In demo mode the shared accounts cannot change their passwords, the shared admin cannot change the business name, logo or contact details, the shared accounts are limited to 60 changes in 10 minutes, each IP address to 3 sign-ups an hour, and email to the demo accounts is only logged.
 
@@ -184,6 +189,7 @@ A walk-through for a video or a live demonstration, with exact clicks, is in [do
 - **Release status:** the production demo has not been released; the hosted preview has the base data only. The Google sign-in was checked by hand on the preview. **Real SMTP delivery has not been checked yet** (the preview sends no email); the email code is covered by the automated tests with the log transport.
 - **Dependency advisories:** `npm audit --omit=dev` currently reports advisories in packages reached through the Prisma CLI (`effect` and `cross-spawn`). They have not been upgraded yet, and should be before any public launch.
 - **Test coverage notes:** the suites ran on Windows with Chromium, Firefox and WebKit (mobile widths are emulated; no real phone or Safari). A few older end-to-end tests are known to be flaky under load.
+- **Technicians** are told about their jobs in the app only (no email); an issue they report reaches the admins as a notification and on the job page, not on the dashboard.
 
 ## Project status and contribution scope
 
@@ -198,7 +204,7 @@ This repository is a showcase maintained by one person. It is not set up for out
 | Document                                                     | What it is                                                                                                                                                                                                                         |
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)                 | How the system fits together: topology, layering, the domain rules (transition maps, money, scheduling locks, time-based changes), the data model, the security model, email and PDF pipelines, the frontend, the testing strategy |
-| [docs/API.md](docs/API.md)                                   | The REST API: conventions, the error-code catalogue, the route index (84 routes) and every endpoint                                                                                                                                |
+| [docs/API.md](docs/API.md)                                   | The REST API: conventions, the error-code catalogue, the route index (93 routes) and every endpoint                                                                                                                                |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)                     | Hosting on Vercel, Render and Neon: variables, first-time setup, migrations, release, rollback, the demo reset, troubleshooting                                                                                                    |
 | [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md)               | The visual system, components, status vocabulary and screen blueprints                                                                                                                                                             |
 | [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)                   | A 2 to 3 minute walk-through for a video, with clicks and talking points                                                                                                                                                           |

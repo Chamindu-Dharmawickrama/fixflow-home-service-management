@@ -5,10 +5,15 @@
  * the two ever differ, so change both together (and add a migration).
  */
 
-/** The two authenticated roles. Technicians are resource records, not users. */
+/**
+ * The three authenticated roles. A `TECHNICIAN` user is linked to exactly one technician record
+ * (D-120): the business admin gives a technician sign-in access, and the technician then sees and
+ * progresses the jobs assigned to them. Nobody can register as a technician.
+ */
 export const Role = {
   BUSINESS_ADMIN: "BUSINESS_ADMIN",
   CUSTOMER: "CUSTOMER",
+  TECHNICIAN: "TECHNICIAN",
 } as const;
 export type Role = (typeof Role)[keyof typeof Role];
 
@@ -109,8 +114,24 @@ export const NotificationType = {
   INVOICE_ISSUED: "INVOICE_ISSUED",
   INVOICE_VOIDED: "INVOICE_VOIDED",
   PAYMENT_RECORDED: "PAYMENT_RECORDED",
+  // To the technician on a job (D-120); JOB_RESCHEDULED, JOB_NEEDS_RESCHEDULING and JOB_CANCELLED
+  // above are sent to them too
+  JOB_ASSIGNED: "JOB_ASSIGNED",
+  JOB_UNASSIGNED: "JOB_UNASSIGNED",
+  // To all admins: a technician reported a problem on a job (D-120); JOB_COMPLETED above is sent too
+  JOB_ISSUE_REPORTED: "JOB_ISSUE_REPORTED",
 } as const;
 export type NotificationType = (typeof NotificationType)[keyof typeof NotificationType];
+
+/**
+ * What a technician's note on a job is (D-120): a progress update, or a problem the business should
+ * know about. Both are staff-only; a customer never sees either.
+ */
+export const WorkOrderUpdateKind = {
+  PROGRESS: "PROGRESS",
+  ISSUE: "ISSUE",
+} as const;
+export type WorkOrderUpdateKind = (typeof WorkOrderUpdateKind)[keyof typeof WorkOrderUpdateKind];
 
 /** Delivery state of one email. `LOGGED` means the log transport wrote it; never `SENT` (D-13). */
 export const EmailDeliveryStatus = {

@@ -156,29 +156,31 @@ async function chooseFromMenu(user: ReturnType<typeof userEvent.setup>, name: st
 }
 
 describe("JobActions: which controls the server's actions become (D-43)", () => {
-  it("offers Start job, Reschedule and a menu for a scheduled job, and no Complete", async () => {
+  it("offers Reschedule and a menu for a scheduled job, and never Start or Complete (D-120)", async () => {
     const user = renderJob(adminJob());
 
-    expect(button("Start job")).toBeEnabled();
     expect(button("Reschedule")).toBeEnabled();
+    expect(queryButton("Start job")).not.toBeInTheDocument();
     expect(queryButton("Complete job")).not.toBeInTheDocument();
     expect(queryButton("Cancel job")).not.toBeInTheDocument();
 
     await user.click(button("More actions"));
     expect(await screen.findByRole("menuitem", { name: "Needs rescheduling" })).toBeVisible();
     expect(screen.getByRole("menuitem", { name: "Cancel job" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "Start job" })).not.toBeInTheDocument();
   });
 
-  it("offers Complete job for a job under way, and no Start and no Cancel anywhere", async () => {
+  it("offers only Needs rescheduling for a job under way: the technician completes it", async () => {
     const user = renderJob(startedJob());
 
-    expect(button("Complete job")).toBeEnabled();
+    expect(queryButton("Complete job")).not.toBeInTheDocument();
     expect(queryButton("Start job")).not.toBeInTheDocument();
     expect(queryButton("Reschedule")).not.toBeInTheDocument();
 
     await user.click(button("More actions"));
     expect(await screen.findByRole("menuitem", { name: "Needs rescheduling" })).toBeVisible();
     expect(screen.queryByRole("menuitem", { name: "Cancel job" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Complete job" })).not.toBeInTheDocument();
   });
 
   it("offers Schedule and, in the menu, Cancel job for a job waiting for a time", async () => {
@@ -196,218 +198,11 @@ describe("JobActions: which controls the server's actions become (D-43)", () => 
     expect(queryButton("Reschedule")).not.toBeInTheDocument();
   });
 
-  it("offers only what the server lists: nothing is drawn for an action it does not", () => {
-    renderJob(adminJob({ availableActions: ["START"] }));
-    expect(button("Start job")).toBeEnabled();
+  it("draws nothing for a technician's action, even if it were listed", () => {
+    renderJob(adminJob({ availableActions: ["START", "COMPLETE"] }));
+    expect(queryButton("Start job")).not.toBeInTheDocument();
+    expect(queryButton("Complete job")).not.toBeInTheDocument();
     expect(queryButton("More actions")).not.toBeInTheDocument();
-    expect(queryButton("Reschedule")).not.toBeInTheDocument();
-  });
-});
-
-describe("JobActions: Start job", () => {
-  it("asks first, and says what the customer will and will not be told", async () => {
-    const user = renderJob(adminJob());
-    expect(envelopeMock).not.toHaveBeenCalled();
-
-    await user.click(button("Start job"));
-
-    const dialog = await screen.findByRole("alertdialog", { name: "Start JOB-2026-00007?" });
-    expect(dialog).toHaveTextContent("In progress");
-    expect(dialog).toHaveTextContent("They are not sent a message");
-    expect(envelopeMock).not.toHaveBeenCalled();
-  });
-
-  it("warns when the booked time is still to come", async () => {
-    const user = renderJob(
-      adminJob({
-        scheduledStart: "2099-03-03T15:00:00.000Z",
-        scheduledEnd: "2099-03-03T17:00:00.000Z",
-      }),
-    );
-    await user.click(button("Start job"));
-
-    const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).getByRole("note")).toHaveTextContent(
-      /booked for .* which is later than now/,
-    );
-  });
-
-  it("does not warn when the booked time has come", async () => {
-    const user = renderJob(adminJob());
-    await user.click(button("Start job"));
-    const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).queryByRole("note")).not.toBeInTheDocument();
-  });
-
-  it("sends the action with the status the page showed, then confirms and reloads", async () => {
-    const user = renderJob(adminJob());
-    await user.click(button("Start job"));
-    const dialog = await screen.findByRole("alertdialog");
-    expect(toastSuccess).not.toHaveBeenCalled();
-
-    await user.click(within(dialog).getByRole("button", { name: "Start job" }));
-
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
-    expect(envelopeMock).toHaveBeenCalledWith(`/admin/work-orders/${JOB_ID}/transitions`, {
-      method: "POST",
-      body: { action: "START", expectedStatus: "SCHEDULED" },
-    });
-    expect(toastSuccess.mock.calls[0]?.[0]).toBe("JOB-2026-00007 is in progress");
-    expect(refresh).toHaveBeenCalled();
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-  });
-
-  it("says so when the server reports the job was started before its time", async () => {
-    envelopeMock.mockResolvedValue({ data: {}, meta: { startedBeforeSchedule: true } });
-    const user = renderJob(adminJob());
-    await user.click(button("Start job"));
-    await user.click(
-      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Start job" }),
-    );
-
-    await waitFor(() => expect(toastWarning).toHaveBeenCalled());
-    expect(toastWarning.mock.calls[0]?.[0]).toBe(
-      "JOB-2026-00007 was started before its booked time",
-    );
-    expect(toastSuccess).not.toHaveBeenCalled();
-  });
-
-  it("keeps the dialog open and reloads the page when someone else has changed the job", async () => {
-    envelopeMock.mockRejectedValue(
-      new ApiError({
-        status: 409,
-        code: "STALE_STATE",
-        message: "Refresh to see the latest status.",
-      }),
-    );
-    const user = renderJob(adminJob());
-    await user.click(button("Start job"));
-    await user.click(
-      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Start job" }),
-    );
-
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(
-      "Someone else changed this job, so the page has been reloaded.",
-    );
-    expect(refresh).toHaveBeenCalled();
-    expect(toastSuccess).not.toHaveBeenCalled();
-    expect(screen.getByRole("alertdialog")).toBeVisible();
-  });
-
-  it("blocks a second press while the change is on its way", async () => {
-    let finish: () => void = () => undefined;
-    envelopeMock.mockImplementation(
-      () =>
-        new Promise((done) => {
-          finish = () => done({ data: {}, meta: { startedBeforeSchedule: false } });
-        }) as never,
-    );
-    const user = renderJob(adminJob());
-    await user.click(button("Start job"));
-    const dialog = await screen.findByRole("alertdialog");
-
-    await user.click(within(dialog).getByRole("button", { name: "Start job" }));
-    // A pending button stays focusable but is marked busy and ignores clicks (see Button).
-    const pending = await within(dialog).findByRole("button", { name: /Start job/ });
-    await waitFor(() => expect(pending).toHaveAttribute("aria-busy", "true"));
-    await user.click(pending);
-    await user.keyboard("{Escape}");
-
-    expect(envelopeMock).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("alertdialog")).toBeVisible();
-    finish();
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-  });
-});
-
-describe("JobActions: Complete job", () => {
-  const SUMMARY = "Replaced the run capacitor and checked the cooling. All working.";
-
-  async function openComplete() {
-    const user = renderJob(startedJob());
-    await user.click(button("Complete job"));
-    const dialog = await screen.findByRole("alertdialog", { name: "Complete JOB-2026-00007?" });
-    return { user, dialog };
-  }
-
-  it("labels the two notes by who reads them", async () => {
-    const { dialog } = await openComplete();
-
-    const summary = within(dialog).getByLabelText(/Completion summary for the customer/);
-    const internal = within(dialog).getByLabelText(/Internal note \(optional\)/);
-    expect(summary).toBeRequired();
-    expect(internal).not.toBeRequired();
-    expect(dialog).toHaveTextContent("The customer reads this on their job page.");
-    expect(dialog).toHaveTextContent(
-      "Only your team sees this. It is never shown to the customer.",
-    );
-    expect(dialog).toHaveTextContent("What was done, parts replaced, any advice");
-  });
-
-  it("will not confirm until the summary has at least 10 characters", async () => {
-    const { user, dialog } = await openComplete();
-    const confirm = within(dialog).getByRole("button", { name: "Complete job" });
-    expect(confirm).toBeDisabled();
-
-    await user.type(within(dialog).getByLabelText(/Completion summary/), "Done.");
-    expect(confirm).toBeDisabled();
-    await user.type(within(dialog).getByLabelText(/Completion summary/), " All fixed up.");
-    expect(confirm).toBeEnabled();
-    expect(envelopeMock).not.toHaveBeenCalled();
-  });
-
-  it("sends both notes, the customer's under completionNote and the team's under internalNote", async () => {
-    const { user, dialog } = await openComplete();
-    await user.type(within(dialog).getByLabelText(/Completion summary/), SUMMARY);
-    await user.type(within(dialog).getByLabelText(/Internal note/), "Quote a surge protector.");
-    await user.click(within(dialog).getByRole("button", { name: "Complete job" }));
-
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
-    expect(envelopeMock).toHaveBeenCalledWith(`/admin/work-orders/${JOB_ID}/transitions`, {
-      method: "POST",
-      body: {
-        action: "COMPLETE",
-        expectedStatus: "IN_PROGRESS",
-        completionNote: SUMMARY,
-        internalNote: "Quote a surge protector.",
-      },
-    });
-    expect(toastSuccess.mock.calls[0]?.[0]).toBe("JOB-2026-00007 is complete");
-  });
-
-  it("leaves the internal note out when it is blank", async () => {
-    const { user, dialog } = await openComplete();
-    await user.type(within(dialog).getByLabelText(/Completion summary/), SUMMARY);
-    await user.type(within(dialog).getByLabelText(/Internal note/), "   ");
-    await user.click(within(dialog).getByRole("button", { name: "Complete job" }));
-
-    await waitFor(() => expect(envelopeMock).toHaveBeenCalled());
-    expect(envelopeMock.mock.calls[0]?.[1]?.body).toEqual({
-      action: "COMPLETE",
-      expectedStatus: "IN_PROGRESS",
-      completionNote: SUMMARY,
-    });
-  });
-
-  it("keeps what was typed when the server refuses, and says why", async () => {
-    envelopeMock.mockRejectedValue(
-      new ApiError({
-        status: 422,
-        code: "VALIDATION_ERROR",
-        message: "Enter a completion summary.",
-      }),
-    );
-    const { user, dialog } = await openComplete();
-    await user.type(within(dialog).getByLabelText(/Completion summary/), SUMMARY);
-    await user.type(within(dialog).getByLabelText(/Internal note/), "Keep me.");
-    await user.click(within(dialog).getByRole("button", { name: "Complete job" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("Enter a completion summary.");
-    expect(within(dialog).getByLabelText(/Completion summary/)).toHaveValue(SUMMARY);
-    expect(within(dialog).getByLabelText(/Internal note/)).toHaveValue("Keep me.");
-    expect(within(dialog).getByRole("button", { name: "Complete job" })).toBeEnabled();
-    expect(toastSuccess).not.toHaveBeenCalled();
   });
 });
 

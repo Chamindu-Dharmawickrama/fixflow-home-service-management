@@ -1,6 +1,7 @@
 import {
   Briefcase,
   Calendar,
+  CircleCheck,
   ClipboardList,
   FileText,
   House,
@@ -36,4 +37,5 @@ export const NAV_ICONS: Record<NavIconName, LucideIcon> = {
   layers: Layers,
   "clipboard-list": ClipboardList,
   mail: Mail,
+  "circle-check": CircleCheck,
 };

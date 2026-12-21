@@ -16,14 +16,17 @@ import {
   JobHistoryCard,
   JobLinksCard,
   JobOutcomeCard,
+  JobProgressNotice,
   JobScheduleCard,
   JobScopeCard,
+  JobUpdatesCard,
 } from "@/features/admin/components/job-detail-cards";
 import { JobProgress } from "@/features/admin/components/job-progress";
 import { adminCustomerPath } from "@/features/admin/lib/customers";
 import { adminJobPath, JOBS_PATH, SCHEDULE_PARAM } from "@/features/admin/lib/jobs";
 import { PageSkeleton } from "@/features/auth/components/area-skeleton";
 import { loadErrorState } from "@/features/catalogue/components/load-error";
+import { IssueCountBadge } from "@/features/technician/components/job-cards";
 import { isApiError } from "@/lib/api";
 import { serverApiGet } from "@/lib/api/server";
 import { getPublicSettings } from "@/lib/settings";
@@ -113,18 +116,21 @@ async function JobContent({ params, searchParams }: JobPageProps) {
             <span>
               Created <DateTimeText value={job.createdAt} timeZone={timeZone} display="date" />
             </span>
+            <IssueCountBadge count={job.issueCount} />
           </>
         }
         actions={<JobActions job={job} timeZone={timeZone} openSchedule={openSchedule} />}
       />
 
       <JobProgress job={job} />
+      <JobProgressNotice job={job} />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
         <div className="flex min-w-0 flex-col gap-6">
           <JobScheduleCard job={job} timeZone={timeZone} />
           <JobOutcomeCard job={job} timeZone={timeZone} />
           <JobScopeCard job={job} />
+          <JobUpdatesCard job={job} timeZone={timeZone} />
           <JobHistoryCard job={job} timeZone={timeZone} />
         </div>
         <div className="flex min-w-0 flex-col gap-6">

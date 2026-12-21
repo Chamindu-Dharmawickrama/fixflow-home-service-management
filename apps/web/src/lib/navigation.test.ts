@@ -95,6 +95,7 @@ describe("central navigation config", () => {
     expect(validateNavigation("public", NAVIGATION.public)).toEqual([]);
     expect(validateNavigation("admin", flattenGroups(NAVIGATION.admin))).toEqual([]);
     expect(validateNavigation("portal", NAVIGATION.portal)).toEqual([]);
+    expect(validateNavigation("technician", NAVIGATION.technician)).toEqual([]);
   });
 
   it("gives each role only its own navigation", () => {

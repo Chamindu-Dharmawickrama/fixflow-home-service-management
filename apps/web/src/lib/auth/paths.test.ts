@@ -20,6 +20,8 @@ describe("areaOf", () => {
     // The request form is a customers-only page outside /portal (spec §9.1).
     ["/request-service", "portal"],
     ["/request-service/", "portal"],
+    ["/technician", "technician"],
+    ["/technician/jobs/42", "technician"],
   ])("puts %s in the %s area", (path, area) => {
     expect(areaOf(path)).toBe(area);
   });
@@ -34,17 +36,20 @@ describe("areaOf", () => {
     "/styleguide",
     "/request-services",
     "/request",
+    "/technicians",
   ])("leaves %s public", (path) => {
     expect(areaOf(path)).toBeUndefined();
   });
 });
 
 describe("role home paths", () => {
-  it("sends an admin to the dashboard and a customer to the portal", () => {
+  it("sends an admin to the dashboard, a customer to the portal and a technician to their jobs", () => {
     expect(roleHomePath(Role.BUSINESS_ADMIN)).toBe("/app/dashboard");
     expect(roleHomePath(Role.CUSTOMER)).toBe("/portal");
+    expect(roleHomePath(Role.TECHNICIAN)).toBe("/technician");
     expect(areaForRole(Role.BUSINESS_ADMIN)).toBe("admin");
     expect(areaForRole(Role.CUSTOMER)).toBe("portal");
+    expect(areaForRole(Role.TECHNICIAN)).toBe("technician");
   });
 });
 
@@ -99,6 +104,17 @@ describe("destinationAfterSignIn", () => {
     expect(destinationAfterSignIn("/portal/requests", Role.BUSINESS_ADMIN)).toBe("/app/dashboard");
   });
 
+  it("keeps a technician in their own area (D-120)", () => {
+    expect(destinationAfterSignIn("/technician/jobs/42", Role.TECHNICIAN)).toBe(
+      "/technician/jobs/42",
+    );
+    expect(destinationAfterSignIn("/app/jobs/42", Role.TECHNICIAN)).toBe("/technician");
+    expect(destinationAfterSignIn("/portal", Role.TECHNICIAN)).toBe("/technician");
+    expect(destinationAfterSignIn("/request-service", Role.TECHNICIAN)).toBe("/technician");
+    expect(destinationAfterSignIn("/technician", Role.CUSTOMER)).toBe("/portal");
+    expect(destinationAfterSignIn("/technician", Role.BUSINESS_ADMIN)).toBe("/app/dashboard");
+  });
+
   it.each(["https://evil.test", "//evil.test", "/\\evil", "javascript:alert(1)", "/\t/evil.test"])(
     "treats the open-redirect attempt %j as no destination",
     (attempt) => {
@@ -116,6 +132,9 @@ describe("protectionRedirect", () => {
     expect(
       protectionRedirect({ pathname: "/portal", search: "?tab=invoices", hasSessionCookie: false }),
     ).toBe("/login?returnTo=%2Fportal%3Ftab%3Dinvoices");
+    expect(
+      protectionRedirect({ pathname: "/technician/jobs/42", search: "", hasSessionCookie: false }),
+    ).toBe("/login?returnTo=%2Ftechnician%2Fjobs%2F42");
   });
 
   it("sends a visitor without a session from the request form to sign-in, keeping the chosen service", () => {

@@ -8,7 +8,7 @@ import { uniqueFutureDay, workOrderById } from "../fixtures/jobs.js";
 import { quotationsOf } from "../fixtures/quotations.js";
 import {
   deleteTechniciansTagged,
-  insertTechnician,
+  insertSigningInTechnician,
   newTechnicianTag,
 } from "../fixtures/technicians.js";
 import { credentials, DEMO_ADMIN_EMAIL } from "../support/env.js";
@@ -104,7 +104,7 @@ async function personFor(context: BrowserContext): Promise<Page> {
 test("the whole journey can be done with the keyboard alone", async ({ browser }) => {
   const tag = newTechnicianTag();
   tags.push(tag);
-  const technician = await insertTechnician(tag, { name: `Quincy Keys ${tag}` });
+  const technician = await insertSigningInTechnician(tag, { name: `Quincy Keys ${tag}` });
   const account = await createCustomerAccount({ name: `Kim Keyboard ${tag}` });
   await createAddressesFor(account.id, [
     {
@@ -255,26 +255,40 @@ test("the whole journey can be done with the keyboard alone", async ({ browser }
   await admin.keyboard.press("Enter");
   await expect(jobBadge(admin)).toHaveAttribute("data-status", "SCHEDULED", { timeout: 20_000 });
 
-  // ---- Starts it and completes it ---------------------------------------------------------------------
-  const startJob = admin.getByRole("button", { name: "Start job", exact: true });
+  // ---- The technician signs in, starts it and completes it (D-120) -----------------------------------
+  const tech = await personFor(await browser.newContext());
+  await signInWithKeyboard(tech, technician.signIn.email, technician.signIn.password);
+  await expect(tech).toHaveURL(/\/technician$/);
+  const assigned = tech.getByRole("list", { name: "Assigned jobs" });
+  await expect(assigned).toBeVisible({ timeout: NAVIGATION_TIMEOUT });
+  const jobLink = assigned.getByRole("link").first();
+  await expectHydrated(jobLink);
+  await tabTo(tech, jobLink);
+  await tech.keyboard.press("Enter");
+  await expect(tech).toHaveURL(new RegExp("/technician/jobs/" + jobId), {
+    timeout: NAVIGATION_TIMEOUT,
+  });
+  const startJob = tech.getByRole("button", { name: "Start job", exact: true });
   await expectHydrated(startJob);
-  await tabTo(admin, startJob, { back: true });
-  await admin.keyboard.press("Enter");
-  const startDialog = admin.getByRole("alertdialog", { name: /^Start JOB-/ });
-  await tabTo(admin, startDialog.getByRole("button", { name: "Start job" }), { max: 10 });
-  await admin.keyboard.press("Enter");
-  await expect(jobBadge(admin)).toHaveAttribute("data-status", "IN_PROGRESS", { timeout: 20_000 });
-  const completeJob = admin.getByRole("button", { name: "Complete job", exact: true });
+  await tabTo(tech, startJob);
+  await tech.keyboard.press("Enter");
+  const startDialog = tech.getByRole("alertdialog", { name: /^Start JOB-/ });
+  await tabTo(tech, startDialog.getByRole("button", { name: "Start job" }), { max: 10 });
+  await tech.keyboard.press("Enter");
+  await expect(jobBadge(tech)).toHaveAttribute("data-status", "IN_PROGRESS", { timeout: 20_000 });
+  const completeJob = tech.getByRole("button", { name: "Complete job", exact: true });
   await expectHydrated(completeJob);
-  await tabTo(admin, completeJob, { back: true });
-  await admin.keyboard.press("Enter");
-  const completeDialog = admin.getByRole("alertdialog", { name: /^Complete JOB-/ });
-  await tabTo(admin, completeDialog.getByLabel(/Completion summary for the customer/), { max: 10 });
-  await admin.keyboard.type(SUMMARY);
-  await tabTo(admin, completeDialog.getByRole("button", { name: "Complete job" }), { max: 10 });
-  await admin.keyboard.press("Enter");
-  await expect(jobBadge(admin)).toHaveAttribute("data-status", "COMPLETED", { timeout: 20_000 });
+  await tabTo(tech, completeJob, { back: true });
+  await tech.keyboard.press("Enter");
+  const completeDialog = tech.getByRole("alertdialog", { name: /^Complete JOB-/ });
+  await tabTo(tech, completeDialog.getByLabel(/Completion summary for the customer/), { max: 10 });
+  await tech.keyboard.type(SUMMARY);
+  await tabTo(tech, completeDialog.getByRole("button", { name: "Complete job" }), { max: 10 });
+  await tech.keyboard.press("Enter");
+  await expect(jobBadge(tech)).toHaveAttribute("data-status", "COMPLETED", { timeout: 20_000 });
   expect((await workOrderById(jobId)).completionNote).toBe(SUMMARY);
+  await admin.reload();
+  await expect(jobBadge(admin)).toHaveAttribute("data-status", "COMPLETED", { timeout: 20_000 });
 
   // ---- Creates and issues the invoice -----------------------------------------------------------------
   const createInvoice = admin.getByRole("button", { name: /^Create invoice for JOB-/ });

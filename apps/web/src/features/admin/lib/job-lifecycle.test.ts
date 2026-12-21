@@ -27,44 +27,40 @@ describe("JOB_ACTION_LABELS", () => {
 
 describe("layoutJobActions (D-43)", () => {
   it.each([
-    [[A.SCHEDULE, A.CANCEL], A.SCHEDULE, undefined, [A.CANCEL]],
+    [[A.SCHEDULE, A.CANCEL], A.SCHEDULE, [A.CANCEL]],
     [
-      [A.RESCHEDULE, A.START, A.MARK_NEEDS_RESCHEDULING, A.CANCEL],
-      A.START,
+      [A.RESCHEDULE, A.MARK_NEEDS_RESCHEDULING, A.CANCEL],
       A.RESCHEDULE,
       [A.MARK_NEEDS_RESCHEDULING, A.CANCEL],
     ],
-    [[A.COMPLETE, A.MARK_NEEDS_RESCHEDULING], A.COMPLETE, undefined, [A.MARK_NEEDS_RESCHEDULING]],
-    [[A.CANCEL], undefined, undefined, [A.CANCEL]],
-    [[], undefined, undefined, []],
-  ])("lays out %j", (actions, primary, secondary, menu) => {
-    expect(layoutJobActions(actions)).toEqual({ primary, secondary, menu });
+    [[A.MARK_NEEDS_RESCHEDULING], undefined, [A.MARK_NEEDS_RESCHEDULING]],
+    [[A.CANCEL], undefined, [A.CANCEL]],
+    [[], undefined, []],
+  ])("lays out %j", (actions, primary, menu) => {
+    expect(layoutJobActions(actions)).toEqual({ primary, menu });
   });
 
-  it("puts the action that moves the job on on the main button, and every ending in the menu", () => {
+  it("puts giving the job a time on the main button, and every ending in the menu", () => {
     for (const status of Object.values(S)) {
       const actions = {
         [S.PENDING_SCHEDULING]: [A.SCHEDULE, A.CANCEL],
         [S.NEEDS_RESCHEDULING]: [A.SCHEDULE, A.CANCEL],
-        [S.SCHEDULED]: [A.RESCHEDULE, A.START, A.MARK_NEEDS_RESCHEDULING, A.CANCEL],
-        [S.IN_PROGRESS]: [A.COMPLETE, A.MARK_NEEDS_RESCHEDULING],
+        [S.SCHEDULED]: [A.RESCHEDULE, A.MARK_NEEDS_RESCHEDULING, A.CANCEL],
+        [S.IN_PROGRESS]: [A.MARK_NEEDS_RESCHEDULING],
         [S.COMPLETED]: [],
         [S.CANCELLED]: [],
       }[status];
-      const { primary, secondary, menu } = layoutJobActions(actions);
-      expect(menu, status).not.toContain(A.START);
-      expect(menu, status).not.toContain(A.COMPLETE);
+      const { primary, menu } = layoutJobActions(actions);
       expect(menu, status).not.toContain(A.SCHEDULE);
       // Every action the server lists is drawn exactly once.
-      const drawn = [primary, secondary, ...menu].filter((action) => action !== undefined);
+      const drawn = [primary, ...menu].filter((action) => action !== undefined);
       expect([...drawn].sort(), status).toEqual([...actions].sort());
     }
   });
 
-  it("draws nothing for an action the server does not list", () => {
-    const { primary, secondary, menu } = layoutJobActions([A.START]);
-    expect(primary).toBe(A.START);
-    expect(secondary).toBeUndefined();
+  it("never draws starting or completing, which are the technician's (D-120)", () => {
+    const { primary, menu } = layoutJobActions([A.START, A.COMPLETE]);
+    expect(primary).toBeUndefined();
     expect(menu).toEqual([]);
   });
 });

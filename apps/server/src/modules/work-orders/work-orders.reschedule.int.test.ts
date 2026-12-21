@@ -379,7 +379,17 @@ describe("rescheduling a scheduled job (G.4)", () => {
       previousScheduledStart: "2026-03-04T15:00:00.000Z",
       scheduledStart: "2026-03-05T15:00:00.000Z",
     });
-    expect(await prisma.notification.count({ where: { type: "JOB_RESCHEDULED" } })).toBe(2);
+    // The customer's two; Jordan is told each new time too (D-120).
+    expect(
+      await prisma.notification.count({
+        where: { type: "JOB_RESCHEDULED", recipientUserId: w.alex.user.id },
+      }),
+    ).toBe(2);
+    expect(
+      await prisma.notification.count({
+        where: { type: "JOB_RESCHEDULED", recipientUserId: w.jordan.userId ?? "" },
+      }),
+    ).toBe(2);
   });
 });
 
@@ -414,8 +424,19 @@ describe("changing only the technician", () => {
       technicianId: w.sam.id,
       previousTechnicianId: w.jordan.id,
     });
+    // The customer is told nothing; the two technicians are (D-120): Sam has a new job, Jordan lost one.
     const after = await footprint(w);
     expect(after.notifications).toBe(before.notifications);
+    const kinds = async (recipientUserId: string | null) =>
+      (
+        await prisma.notification.findMany({
+          where: { entityId: job.id, recipientUserId: recipientUserId ?? "" },
+          orderBy: { createdAt: "asc" },
+          select: { type: true },
+        })
+      ).map((notice) => notice.type);
+    expect(await kinds(w.sam.userId)).toEqual(["JOB_ASSIGNED"]);
+    expect(await kinds(w.jordan.userId)).toEqual(["JOB_ASSIGNED", "JOB_UNASSIGNED"]);
     expect(after.emails).toBe(before.emails);
     expect(after.events).toBe(before.events + 1);
   });

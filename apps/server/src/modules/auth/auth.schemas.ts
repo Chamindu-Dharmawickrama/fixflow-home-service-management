@@ -14,7 +14,8 @@ const TERMS_MESSAGE = "You need to accept the terms and privacy notice.";
 const PASSWORD_MISMATCH_MESSAGE = "The two passwords don't match.";
 
 /** Trimmed, lower-cased and checked: the one spelling the database stores (FR-032). */
-const emailField = z
+/** An email address as typed in a form, normalized (trimmed, lower case). Shared with T28's access form. */
+export const emailField = z
   .string({ error: "Enter your email address." })
   .trim()
   .min(1, "Enter your email address.")
@@ -26,7 +27,7 @@ const emailField = z
 const MAX_PASSWORD_INPUT = 1024;
 
 /** A password as typed: never trimmed or altered. The policy runs in `superRefine`, with the email. */
-const passwordField = (message: string) =>
+export const passwordField = (message: string) =>
   z
     .string({ error: message })
     .min(1, message)

@@ -7,6 +7,7 @@ import {
   TechnicianAction,
   type TechnicianAvailabilityDayDto,
   type TechnicianColor,
+  TechnicianSignInState,
   WorkOrderStatus,
 } from "@fixflow/shared";
 
@@ -214,10 +215,47 @@ export function changedTechnicianFields(
   return TECHNICIAN_FIELDS.filter((field) => !sameValue(current[field], next[field]));
 }
 
-/** What the admin may do to a technician in their state (D-43). Editing is allowed in both. */
-export function availableActions(isActive: boolean): TechnicianAction[] {
+/**
+ * What the admin may do to a technician in their state (D-43). Editing is allowed in both. The
+ * sign-in actions follow their access (D-120): none yet, give it; turned on, change the password or
+ * turn it off; turned off, turn it back on (a new password can wait until then).
+ */
+export function availableActions(
+  isActive: boolean,
+  signIn: TechnicianSignInState = TechnicianSignInState.NONE,
+): TechnicianAction[] {
+  const access: TechnicianAction[] = (() => {
+    switch (signIn) {
+      case TechnicianSignInState.NONE:
+        return [TechnicianAction.GRANT_ACCESS];
+      case TechnicianSignInState.ACTIVE:
+        return [TechnicianAction.SET_PASSWORD, TechnicianAction.DISABLE_ACCESS];
+      case TechnicianSignInState.DISABLED:
+        return [TechnicianAction.ENABLE_ACCESS];
+    }
+  })();
   return [
     TechnicianAction.EDIT,
     isActive ? TechnicianAction.DEACTIVATE : TechnicianAction.ACTIVATE,
+    ...access,
   ];
+}
+
+/** A technician's sign-in state, from their linked user (or none). */
+export function signInStateOf(user: { isActive: boolean } | null): TechnicianSignInState {
+  if (user === null) {
+    return TechnicianSignInState.NONE;
+  }
+  return user.isActive ? TechnicianSignInState.ACTIVE : TechnicianSignInState.DISABLED;
+}
+
+/**
+ * Whether a technician can be given a new job (FR-061, D-120): they are active **and** can sign in,
+ * because only the technician on a job can start and complete it.
+ */
+export function isAssignable(technician: {
+  isActive: boolean;
+  user: { isActive: boolean } | null;
+}): boolean {
+  return technician.isActive && signInStateOf(technician.user) === TechnicianSignInState.ACTIVE;
 }

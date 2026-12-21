@@ -5,8 +5,16 @@ import { rateLimitByName } from "../../middleware/rate-limit.js";
 import { validate } from "../../middleware/validate.js";
 import { authOf, createAuthMiddleware } from "../auth/auth.middleware.js";
 import {
+  disableTechnicianAccess,
+  enableTechnicianAccess,
+  grantTechnicianAccess,
+  setTechnicianPassword,
+} from "./technicians.access.service.js";
+import {
   adminTechniciansQuerySchema,
   createTechnicianBodySchema,
+  grantTechnicianAccessBodySchema,
+  setTechnicianPasswordBodySchema,
   technicianIdParamsSchema,
   updateTechnicianBodySchema,
 } from "./technicians.schemas.js";
@@ -22,9 +30,14 @@ import {
 
 /**
  * `/api/v1/admin/technicians` (FR-060 to FR-062, spec §14): the business's technician resources,
- * who they are, what they have coming up, and who can be given a new job. Technicians cannot sign
- * in, so there is no technician-facing side: every endpoint is admin-only (a customer gets `403`,
- * a visitor `401`).
+ * who they are, what they have coming up, and who can be given a new job, and their sign-in (D-120):
+ *
+ * - `POST /:id/access` gives a technician sign-in access (an email and a temporary password);
+ * - `POST /:id/access/password` sets a new temporary password and signs them out everywhere;
+ * - `POST /:id/access/disable` and `/enable` turn their sign-in off and on.
+ *
+ * Every endpoint is admin-only (a customer or a technician gets `403`, a visitor `401`). The
+ * technician's own side is `technician-area.routes.ts` in the work-orders module.
  */
 export function createAdminTechniciansRouter(deps: AppDeps): Router {
   const router = Router();
@@ -75,6 +88,45 @@ export function createAdminTechniciansRouter(deps: AppDeps): Router {
   router.post("/:id/activate", validate({ params: technicianIdParamsSchema }), async (req, res) => {
     res.json({ data: await activateTechnician(deps, authOf(req), req.params.id) });
   });
+
+  // Sign-in access (D-120)
+  router.post("/:id/access", rateLimitByName(deps, "adminWrite", byAdmin));
+  router.post(
+    "/:id/access",
+    validate({ params: technicianIdParamsSchema, body: grantTechnicianAccessBodySchema }),
+    async (req, res) => {
+      res
+        .status(201)
+        .json({ data: await grantTechnicianAccess(deps, authOf(req), req.params.id, req.body) });
+    },
+  );
+
+  router.post("/:id/access/password", rateLimitByName(deps, "adminWrite", byAdmin));
+  router.post(
+    "/:id/access/password",
+    validate({ params: technicianIdParamsSchema, body: setTechnicianPasswordBodySchema }),
+    async (req, res) => {
+      res.json({ data: await setTechnicianPassword(deps, authOf(req), req.params.id, req.body) });
+    },
+  );
+
+  router.post("/:id/access/disable", rateLimitByName(deps, "adminWrite", byAdmin));
+  router.post(
+    "/:id/access/disable",
+    validate({ params: technicianIdParamsSchema }),
+    async (req, res) => {
+      res.json({ data: await disableTechnicianAccess(deps, authOf(req), req.params.id) });
+    },
+  );
+
+  router.post("/:id/access/enable", rateLimitByName(deps, "adminWrite", byAdmin));
+  router.post(
+    "/:id/access/enable",
+    validate({ params: technicianIdParamsSchema }),
+    async (req, res) => {
+      res.json({ data: await enableTechnicianAccess(deps, authOf(req), req.params.id) });
+    },
+  );
 
   return router;
 }

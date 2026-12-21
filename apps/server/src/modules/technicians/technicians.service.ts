@@ -31,6 +31,7 @@ import {
 } from "./technicians.domain.js";
 import {
   type AssignmentRow,
+  TECHNICIAN_ACCESS_SELECT,
   toAdminTechnicianDto,
   toAssignableTechnicianDto,
   toTechnicianListItem,
@@ -56,7 +57,7 @@ async function loadTimeZone(db: Pick<DbClient, "businessSettings">): Promise<str
   return settings.timeZone;
 }
 
-function notFoundTechnician(): Error {
+export function notFoundTechnician(): Error {
   return notFound("That technician was not found.");
 }
 
@@ -173,7 +174,7 @@ export async function listAdminTechnicians(
   const { skip, take, orderBy } = toPrismaPage(query);
 
   const [rows, totalItems, states, colors] = await Promise.all([
-    prisma.technician.findMany({ where, skip, take, orderBy }),
+    prisma.technician.findMany({ where, skip, take, orderBy, include: TECHNICIAN_ACCESS_SELECT }),
     prisma.technician.count({ where }),
     prisma.technician.groupBy({ by: ["isActive"], _count: { _all: true } }),
     prisma.technician.findMany({ select: { calendarColor: true } }),
@@ -204,12 +205,15 @@ export async function listAdminTechnicians(
   };
 }
 
-/** Active technicians only, A to Z: who a new job can be given to (FR-061). */
+/**
+ * Who a new job can be given to, A to Z (FR-061): active technicians whose sign-in is turned on,
+ * because only the technician on a job can start and complete it (D-120).
+ */
 export async function listAssignableTechnicians(
   deps: Pick<AppDeps, "prisma">,
 ): Promise<AssignableTechnicianDto[]> {
   const rows = await deps.prisma.technician.findMany({
-    where: { isActive: true },
+    where: { isActive: true, user: { is: { isActive: true } } },
     orderBy: [{ name: "asc" }, { id: "asc" }],
   });
   return rows.map(toAssignableTechnicianDto);
@@ -228,7 +232,10 @@ export async function getAdminTechnician(
   const timeZone = await loadTimeZone(prisma);
   const window = assignmentWindow(clock.now(), timeZone);
 
-  const row = await prisma.technician.findUnique({ where: { id } });
+  const row = await prisma.technician.findUnique({
+    where: { id },
+    include: TECHNICIAN_ACCESS_SELECT,
+  });
   if (row === null) {
     throw notFoundTechnician();
   }
@@ -280,7 +287,7 @@ export async function getAdminTechnician(
 // Writing. Every change and its activity event are one transaction (D-29).
 // ---------------------------------------------------------------------------------------------
 
-async function actorName(tx: DbClient, auth: AuthContext): Promise<string> {
+export async function actorName(tx: DbClient, auth: AuthContext): Promise<string> {
   const actor = await tx.user.findUnique({ where: { id: auth.userId }, select: { name: true } });
   if (actor === null) {
     throw notFound();
@@ -292,7 +299,7 @@ async function actorName(tx: DbClient, auth: AuthContext): Promise<string> {
  * The staff-only history line. The technician's name is in the sentence (it is internal, like a
  * service's name); the metadata holds field names and the flag only, never contact details or notes.
  */
-function recordTechnicianEvent(
+export function recordTechnicianEvent(
   tx: DbClient,
   auth: AuthContext,
   actor: string,

@@ -5,12 +5,16 @@ import {
   daysBetweenDateOnly,
   isDateOnly,
   SCHEDULE_RULES,
+  TECHNICIAN_JOB_VIEWS,
+  TECHNICIAN_TRANSITION_ACTIONS,
   TRANSITION_RULES,
   WORK_ORDER_TRANSITION_ACTIONS,
+  WORK_ORDER_UPDATE_RULES,
   WORK_ORDER_VIEWS,
   WorkOrderAction,
   WorkOrderStatus,
   type WorkOrderTransitionAction,
+  WorkOrderUpdateKind,
 } from "@fixflow/shared";
 import { z } from "zod";
 
@@ -310,3 +314,50 @@ export const calendarQuerySchema = z
   });
 
 export type CalendarQuery = z.output<typeof calendarQuerySchema>;
+
+// ---- The technician area (T28, D-120) -----------------------------------------------------------
+
+/**
+ * `GET /technician/jobs?view=assigned|completed&page&pageSize`. The order is the list's own: the
+ * assigned jobs soonest first, the completed ones most recent first, so there is no `sort` to choose.
+ */
+export const technicianJobsQuerySchema = createPaginationSchema({
+  sortFields: ["scheduledStart"],
+  defaultSort: "scheduledStart",
+  defaultOrder: "asc",
+}).extend({
+  view: z
+    .enum(TECHNICIAN_JOB_VIEWS, {
+      error: `view must be one of: ${TECHNICIAN_JOB_VIEWS.join(", ")}.`,
+    })
+    .default("assigned"),
+});
+
+export type TechnicianJobsQuery = z.output<typeof technicianJobsQuerySchema>;
+
+/**
+ * `POST /technician/jobs/:id/transitions`: the transition body, limited to the technician's two
+ * actions. The rules of each action (a completion needs its summary, a start takes nothing) are the
+ * same as everywhere else, because they are the same schema.
+ */
+export const technicianTransitionBodySchema = transitionWorkOrderBodySchema.refine(
+  (body) => TECHNICIAN_TRANSITION_ACTIONS.some((action) => action === body.action),
+  {
+    path: ["action"],
+    message: `action must be one of: ${TECHNICIAN_TRANSITION_ACTIONS.join(", ")}.`,
+  },
+);
+
+/** `POST /technician/jobs/:id/updates`: a progress update or an issue report. */
+export const createWorkOrderUpdateBodySchema = z.strictObject({
+  kind: z.enum(WorkOrderUpdateKind, {
+    error: `kind must be one of: ${Object.values(WorkOrderUpdateKind).join(", ")}.`,
+  }),
+  message: requiredText("message", {
+    min: WORK_ORDER_UPDATE_RULES.message.minLength,
+    max: WORK_ORDER_UPDATE_RULES.message.maxLength,
+    multiline: true,
+  }),
+});
+
+export type CreateWorkOrderUpdateInput = z.output<typeof createWorkOrderUpdateBodySchema>;

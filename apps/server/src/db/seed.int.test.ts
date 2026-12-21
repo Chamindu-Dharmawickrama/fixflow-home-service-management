@@ -10,7 +10,11 @@ import { DEMO_ACCOUNTS, DEMO_LOGO_KEY, DEMO_SERVICES, DEMO_TECHNICIANS } from ".
 
 const prisma = getTestPrisma();
 
-const PASSWORDS = { admin: "test-admin-password-1", customer: "test-customer-password-1" };
+const PASSWORDS = {
+  admin: "test-admin-password-1",
+  customer: "test-customer-password-1",
+  technician: "test-technician-password-1",
+};
 const clock = new FakeClock("2026-03-02T09:00:00.000Z");
 
 beforeEach(async () => {
@@ -33,13 +37,14 @@ async function counts() {
 }
 
 describe("seedBaseData", () => {
-  it("creates the settings, 5 services, 3 accounts with profiles and addresses, and 3 technicians", async () => {
+  it("creates the settings, 5 services, 4 accounts (customers with profiles and addresses), and 3 technicians", async () => {
     const summary = await seedBaseData(prisma, { passwords: PASSWORDS, clock });
 
     expect(await counts()).toEqual({
       settings: 1,
       services: 5,
-      users: 3,
+      // The admin, two customers and the demo technician (D-120).
+      users: 4,
       profiles: 2,
       addresses: 2,
       technicians: 3,
@@ -47,7 +52,7 @@ describe("seedBaseData", () => {
     expect(summary).toEqual({
       settings: "created",
       services: { created: 5, existing: 0 },
-      users: { created: 3, existing: 0, passwordsUpdated: 0 },
+      users: { created: 4, existing: 0, passwordsUpdated: 0 },
       addresses: { created: 2, existing: 0 },
       technicians: { created: 3, existing: 0 },
     });
@@ -68,7 +73,7 @@ describe("seedBaseData", () => {
       expect(summary).toEqual({
         settings: "existing",
         services: { created: 0, existing: 5 },
-        users: { created: 0, existing: 3, passwordsUpdated: 0 },
+        users: { created: 0, existing: 4, passwordsUpdated: 0 },
         addresses: { created: 0, existing: 2 },
         technicians: { created: 0, existing: 3 },
       });
@@ -106,6 +111,14 @@ describe("seedBaseData", () => {
       googleSubject: null,
     });
     expect(priya).toMatchObject({ name: "Priya Shah", role: "CUSTOMER", isActive: true });
+    // The demo technician signs in as Jordan Lee's record (D-120); the other two have no sign-in.
+    const jordan = await prisma.user.findUniqueOrThrow({
+      where: { email: "jordan.lee@coolbreeze.test" },
+      include: { technician: { select: { name: true } } },
+    });
+    expect(jordan).toMatchObject({ name: "Jordan Lee", role: "TECHNICIAN", isActive: true });
+    expect(jordan.technician?.name).toBe("Jordan Lee");
+    expect(await prisma.technician.count({ where: { userId: null } })).toBe(2);
     expect(admin.emailVerifiedAt?.toISOString()).toBe("2026-03-02T09:00:00.000Z");
     expect(admin.termsAcceptedAt?.toISOString()).toBe("2026-03-02T09:00:00.000Z");
   });
@@ -115,7 +128,12 @@ describe("seedBaseData", () => {
 
     const users = await prisma.user.findMany();
     for (const user of users) {
-      const expected = user.role === "BUSINESS_ADMIN" ? PASSWORDS.admin : PASSWORDS.customer;
+      const expected =
+        user.role === "BUSINESS_ADMIN"
+          ? PASSWORDS.admin
+          : user.role === "TECHNICIAN"
+            ? PASSWORDS.technician
+            : PASSWORDS.customer;
       const other = user.role === "BUSINESS_ADMIN" ? PASSWORDS.customer : PASSWORDS.admin;
       expect(user.passwordHash).toMatch(/^\$argon2id\$/);
       expect(user.passwordHash).not.toContain(expected);
@@ -241,11 +259,11 @@ describe("seedBaseData", () => {
 
   it("rotates a demo password when the environment value changes", async () => {
     await seedBaseData(prisma, { passwords: PASSWORDS, clock });
-    const rotated = { admin: "a-new-admin-password-2", customer: PASSWORDS.customer };
+    const rotated = { ...PASSWORDS, admin: "a-new-admin-password-2" };
 
     const summary = await seedBaseData(prisma, { passwords: rotated, clock });
 
-    expect(summary.users).toEqual({ created: 0, existing: 3, passwordsUpdated: 1 });
+    expect(summary.users).toEqual({ created: 0, existing: 4, passwordsUpdated: 1 });
     const admin = await prisma.user.findUniqueOrThrow({
       where: { email: "admin@demo.fixflow.test" },
     });

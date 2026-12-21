@@ -460,10 +460,13 @@ describe("GET /admin/work-orders/:id (FR-051)", () => {
         "technician",
         "timeline",
         "updatedAt",
+        // The technician's progress updates and issue reports (D-120).
+        "updates",
+        "issueCount",
       ].sort(),
     );
     expect(Object.keys(dto.technician ?? {}).sort()).toEqual(
-      ["calendarColor", "email", "id", "isActive", "name", "phone"].sort(),
+      ["calendarColor", "canSignIn", "email", "id", "isActive", "name", "phone"].sort(),
     );
     expect(Object.keys(dto.quotation).sort()).toEqual(
       [
@@ -522,9 +525,10 @@ describe("GET /admin/work-orders/:id (FR-051)", () => {
 
     expect(await read()).toEqual(["SCHEDULE", "CANCEL"]);
     await schedule(w, job, w.jordan.id, at(DAY, "10:00"), at(DAY, "12:00"));
-    expect(await read()).toEqual(["RESCHEDULE", "START", "MARK_NEEDS_RESCHEDULING", "CANCEL"]);
+    // Starting and completing are the technician's (D-120).
+    expect(await read()).toEqual(["RESCHEDULE", "MARK_NEEDS_RESCHEDULING", "CANCEL"]);
     await prisma.workOrder.update({ where: { id: job.id }, data: { status: "IN_PROGRESS" } });
-    expect(await read()).toEqual(["COMPLETE", "MARK_NEEDS_RESCHEDULING"]);
+    expect(await read()).toEqual(["MARK_NEEDS_RESCHEDULING"]);
     await prisma.workOrder.update({
       where: { id: job.id },
       data: { status: "COMPLETED", completedAt: new Date("2026-03-03T18:00:00.000Z") },

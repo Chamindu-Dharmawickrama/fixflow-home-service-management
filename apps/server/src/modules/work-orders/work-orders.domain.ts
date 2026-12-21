@@ -3,11 +3,15 @@ import {
   ErrorCode,
   type FieldErrors,
   SCHEDULE_RULES,
+  TECHNICIAN_TRANSITION_ACTIONS,
+  TechnicianJobAction,
+  type TechnicianTransitionAction,
   WORK_ORDER_STATUS_LABELS,
   WorkOrderAction,
   WorkOrderStatus,
   type WorkOrderStatusAction,
   type WorkOrderTransitionAction,
+  WorkOrderUpdateKind,
 } from "@fixflow/shared";
 
 import { startOfBusinessDay } from "../../lib/business-day.js";
@@ -88,17 +92,25 @@ export interface WorkOrderActionContext {
   hasLiveInvoice?: boolean;
 }
 
+/** Whether only the technician on a job may take this action (D-120): starting and completing it. */
+export function isTechnicianAction(
+  action: WorkOrderStatusAction,
+): action is TechnicianTransitionAction {
+  return TECHNICIAN_TRANSITION_ACTIONS.some((candidate) => candidate === action);
+}
+
 /**
  * What an admin may do to a work order in this status (D-43), computed from the transition table so
  * the screen and the endpoints cannot disagree. A job that has an appointment can be rescheduled; one
- * that needs a time is scheduled.
+ * that needs a time is scheduled. Starting and completing are never listed: they are the
+ * technician's (D-120).
  */
 export function availableWorkOrderActions(
   status: WorkOrderStatus,
   context: WorkOrderActionContext = {},
 ): WorkOrderAction[] {
-  const actions: WorkOrderAction[] = ACTION_ORDER.filter((action) =>
-    canPerformWorkOrderAction(status, action),
+  const actions: WorkOrderAction[] = ACTION_ORDER.filter(
+    (action) => !isTechnicianAction(action) && canPerformWorkOrderAction(status, action),
   );
   // A completed job with no invoice that is still live is ready for one (D-26). Without the
   // answer (the calendar does not ask) the action is not listed.
@@ -242,6 +254,29 @@ export function schedulingConflictError(input: {
       },
     },
   );
+}
+
+/**
+ * `403 TECHNICIAN_ONLY_ACTION`: an admin asked to start or complete a job (D-120). Progress is the
+ * technician's: the job is started and completed by the technician assigned to it.
+ */
+export function technicianOnlyActionError(): AppError {
+  return new AppError(
+    403,
+    ErrorCode.TECHNICIAN_ONLY_ACTION,
+    "Only the technician assigned to this job can start or complete it.",
+  );
+}
+
+/**
+ * `422 TECHNICIAN_NO_ACCESS`: the technician chosen for a job cannot sign in, so nobody could start
+ * or complete it (D-120).
+ */
+export function technicianNoAccessError(technicianName: string): AppError {
+  const message = `${technicianName} cannot sign in, so they could not start or complete this job. Give them sign-in access first, or choose another technician.`;
+  return new AppError(422, ErrorCode.TECHNICIAN_NO_ACCESS, message, {
+    fieldErrors: { technicianId: message },
+  });
 }
 
 /** `422 TECHNICIAN_INACTIVE`: an inactive technician cannot be given new work (FR-061). */
@@ -507,6 +542,155 @@ export function transitionNotification(input: {
         message: `Your ${service} job was cancelled, so no visit will take place.`,
       };
   }
+}
+
+// ---- The technician's side (T28, D-120) -----------------------------------------------------------
+
+/**
+ * What the technician on a job may do in its status. A booked job can be started, and an issue can
+ * be reported on it before the visit (no parts, no access); a job under way takes progress updates,
+ * issue reports, and is completed. Nothing else is theirs: scheduling, needing a new time and
+ * cancelling are the business's.
+ */
+export function availableTechnicianJobActions(status: WorkOrderStatus): TechnicianJobAction[] {
+  switch (status) {
+    case S.SCHEDULED:
+      return [TechnicianJobAction.START, TechnicianJobAction.REPORT_ISSUE];
+    case S.IN_PROGRESS:
+      return [
+        TechnicianJobAction.ADD_PROGRESS,
+        TechnicianJobAction.REPORT_ISSUE,
+        TechnicianJobAction.COMPLETE,
+      ];
+    default:
+      return [];
+  }
+}
+
+/** Whether a note of this kind may be added to a job in this status. */
+export function canAddUpdate(status: WorkOrderStatus, kind: WorkOrderUpdateKind): boolean {
+  const action =
+    kind === WorkOrderUpdateKind.ISSUE
+      ? TechnicianJobAction.REPORT_ISSUE
+      : TechnicianJobAction.ADD_PROGRESS;
+  return availableTechnicianJobActions(status).includes(action);
+}
+
+/** `409 INVALID_STATE_TRANSITION`: a note of this kind does not fit the job's status. */
+export function updateNotAllowedError(
+  status: WorkOrderStatus,
+  kind: WorkOrderUpdateKind,
+): AppError {
+  const label = WORK_ORDER_STATUS_LABELS[status].toLowerCase();
+  const message =
+    kind === WorkOrderUpdateKind.PROGRESS
+      ? status === S.SCHEDULED
+        ? "Start the job before adding progress updates."
+        : `A job that is ${label} takes no more progress updates.`
+      : `A job that is ${label} takes no more issue reports.`;
+  return conflict(message, {
+    code: ErrorCode.INVALID_STATE_TRANSITION,
+    details: { currentStatus: status },
+  });
+}
+
+/** The history line of a technician's note: staff-only, and without the note itself. */
+export function updateTexts(input: { kind: WorkOrderUpdateKind; reference: string }): {
+  staff: string;
+} {
+  return input.kind === WorkOrderUpdateKind.ISSUE
+    ? { staff: `reported an issue on job ${input.reference}` }
+    : { staff: `added a progress update to job ${input.reference}` };
+}
+
+/** The `ActivityEvent.action` of a technician's note. */
+export const UPDATE_EVENT_ACTIONS = {
+  [WorkOrderUpdateKind.PROGRESS]: "work_order.progress_update",
+  [WorkOrderUpdateKind.ISSUE]: "work_order.issue_reported",
+} as const satisfies Record<WorkOrderUpdateKind, string>;
+
+export interface TechnicianNotificationTexts {
+  title: string;
+  message: string;
+}
+
+const NOTIFICATION_MESSAGE_BUDGET = 300;
+
+/**
+ * The in-app notification to a technician about one of their jobs (D-120): which job, what and when.
+ * The technician is staff, so the service and city are named; nothing a customer wrote is.
+ */
+export function technicianNotification(input: {
+  event: "assigned" | "rescheduled" | "unassigned" | "needs-rescheduling" | "cancelled";
+  reference: string;
+  serviceName: string;
+  city: string;
+  start: Date | null;
+  end: Date | null;
+  timeZone: string;
+}): TechnicianNotificationTexts {
+  const service = shorten(input.serviceName, 80);
+  const city = shorten(input.city, 60);
+  const window =
+    input.start === null || input.end === null
+      ? null
+      : formatEmailWindow(input.start, input.end, input.timeZone);
+  const when = window === null ? "" : ` on ${window}`;
+  const texts: TechnicianNotificationTexts = (() => {
+    switch (input.event) {
+      case "assigned":
+        return {
+          title: `New job ${input.reference}`,
+          message: `You have a ${service} visit in ${city}${when}.`,
+        };
+      case "rescheduled":
+        return {
+          title: `${input.reference} has a new time`,
+          message: `The ${service} visit in ${city} is now${when}.`,
+        };
+      case "unassigned":
+        return {
+          title: `${input.reference} was given to someone else`,
+          message: `The ${service} visit in ${city}${when} is no longer on your schedule.`,
+        };
+      case "needs-rescheduling":
+        return {
+          title: `${input.reference} needs a new time`,
+          message: `The ${service} visit in ${city} is off your schedule until the business books a new time.`,
+        };
+      case "cancelled":
+        return {
+          title: `${input.reference} was cancelled`,
+          message: `The ${service} visit in ${city}${when} will not take place.`,
+        };
+    }
+  })();
+  return { title: texts.title, message: shorten(texts.message, NOTIFICATION_MESSAGE_BUDGET) };
+}
+
+/** The in-app notification to the admins when a technician finishes a job or reports an issue. */
+export function adminJobNotification(input: {
+  event: "completed" | "issue";
+  reference: string;
+  serviceName: string;
+  technicianName: string;
+  /** The issue as the technician wrote it (staff read it). */
+  message?: string;
+}): TechnicianNotificationTexts {
+  const who = shorten(input.technicianName, 60);
+  if (input.event === "completed") {
+    return {
+      title: `${input.reference} was completed`,
+      message: shorten(
+        `${who} completed the ${shorten(input.serviceName, 80)} job. It is ready to invoice.`,
+        NOTIFICATION_MESSAGE_BUDGET,
+      ),
+    };
+  }
+  return {
+    title: `Issue reported on ${input.reference}`,
+    message: shorten(`${who}: ${input.message ?? ""}`, NOTIFICATION_MESSAGE_BUDGET),
+  };
 }
 
 // ---- The list's date filter ------------------------------------------------------------------------

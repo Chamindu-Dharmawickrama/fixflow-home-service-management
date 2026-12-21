@@ -145,7 +145,8 @@ describe("identity (D-16)", () => {
         ON k.constraint_name = tc.constraint_name AND k.table_schema = tc.table_schema AND k.column_name = c.column_name
       WHERE c.table_schema = 'public' AND c.column_name = 'id' AND c.table_name <> '_prisma_migrations'`;
 
-    expect(keys.length).toBe(20);
+    // 20 tables, plus work_order_updates (D-120).
+    expect(keys.length).toBe(21);
     for (const { table, type, dflt } of keys) {
       expect(type, table).toBe("uuid");
       expect(dflt, table).toMatch(/gen_random_uuid\(\)|00000000-0000-4000-8000-000000000001/);
@@ -177,6 +178,7 @@ describe("enums", () => {
       email_delivery_status: Object.values(shared.EmailDeliveryStatus),
       activity_entity_type: Object.values(shared.ActivityEntityType),
       reference_type: Object.values(shared.ReferenceType),
+      work_order_update_kind: Object.values(shared.WorkOrderUpdateKind),
     };
 
     expect([...byType.keys()].sort()).toEqual(Object.keys(expected).sort());

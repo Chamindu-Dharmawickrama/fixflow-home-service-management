@@ -10,7 +10,9 @@ import { z } from "zod";
 
 import { normalizeEmail } from "../../lib/email-address.js";
 import { createPaginationSchema } from "../../lib/pagination.js";
+import { passwordPolicyMessage } from "../../lib/password.js";
 import { optionalText, requiredText } from "../../lib/zod-fields.js";
+import { emailField, passwordField } from "../auth/auth.schemas.js";
 import { tidySpecialties } from "./technicians.domain.js";
 
 const T = LIMITS.technician;
@@ -92,6 +94,32 @@ export const updateTechnicianBodySchema = z
   });
 
 export type UpdateTechnicianInput = z.output<typeof updateTechnicianBodySchema>;
+
+/**
+ * `POST /admin/technicians/:id/access` (D-120): the email the technician signs in with and the
+ * temporary password the admin gives them. The password policy is the one every password follows
+ * (D-51), checked against the email so the two cannot be the same.
+ */
+export const grantTechnicianAccessBodySchema = z
+  .strictObject({
+    email: emailField,
+    password: passwordField("Choose a temporary password."),
+  })
+  .superRefine((body, ctx) => {
+    const message = passwordPolicyMessage(body.password, { email: body.email });
+    if (message !== undefined) {
+      ctx.addIssue({ code: "custom", path: ["password"], message });
+    }
+  });
+
+export type GrantTechnicianAccessInput = z.output<typeof grantTechnicianAccessBodySchema>;
+
+/** `POST /admin/technicians/:id/access/password`: a new temporary password (checked against their email by the service). */
+export const setTechnicianPasswordBodySchema = z.strictObject({
+  password: passwordField("Choose a temporary password."),
+});
+
+export type SetTechnicianPasswordInput = z.output<typeof setTechnicianPasswordBodySchema>;
 
 export const technicianIdParamsSchema = z.object({
   id: z.uuid({ error: "The technician id must be a valid id." }),

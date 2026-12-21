@@ -33,7 +33,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { toast } from "@/components/ui/sonner";
 import { apiFetchEnvelope, describeApiError, isApiError } from "@/lib/api";
-import { formatDateTime, formatTimeRange, formatTimeZoneName } from "@/lib/formatting/datetime";
 
 import { adminInvoicePath } from "../lib/invoices";
 import {
@@ -41,7 +40,6 @@ import {
   layoutJobActions,
   type LifecycleAction,
   NOTE_LIMITS,
-  startsEarly,
 } from "../lib/job-lifecycle";
 import { adminJobPath } from "../lib/jobs";
 import { CreateInvoiceButton } from "./create-invoice-button";
@@ -88,28 +86,26 @@ const ACTION_ICONS = {
 
 /**
  * The buttons on a job's page (D-24, D-43). The server names what may be done (`availableActions`);
- * this offers exactly that and nothing else: the action that moves the job on is the main button, a
- * scheduled job keeps "Reschedule" beside it, and "Needs rescheduling" and "Cancel job" are behind
- * "More actions". Every lifecycle action asks first, says what will happen to the customer, and
+ * this offers exactly that and nothing else: giving the job a time is the main button, and "Needs
+ * rescheduling" and "Cancel job" are behind "More actions". Starting and completing a job are the
+ * technician's, on their own pages (D-120). Every lifecycle action asks first, says what will happen to the customer, and
  * keeps what was typed if the server refuses. Nothing is announced as done until the server has said
  * so; a job that someone else changed meanwhile is reloaded behind the dialog so the page tells the
  * truth.
  */
 export function JobActions({ job, timeZone, openSchedule }: JobActionsProps) {
   const router = useRouter();
-  const { primary, secondary, menu } = layoutJobActions(job.availableActions);
+  const { primary, menu } = layoutJobActions(job.availableActions);
   const canReschedule = job.availableActions.includes(WorkOrderAction.RESCHEDULE);
   const canSchedule = canReschedule || job.availableActions.includes(WorkOrderAction.SCHEDULE);
 
   const [scheduleOpen, setScheduleOpen] = useState(openSchedule && canSchedule);
   const [dialog, setDialog] = useState<LifecycleAction | null>(null);
-  // Read once, when the start dialog opens, from the browser's clock: a hint only. The server judges.
-  const [earlyHint, setEarlyHint] = useState(false);
   const scheduleButton = useRef<HTMLButtonElement>(null);
 
   // Managed focus. A menu item opens a dialog as the menu closes, so the menu must not take focus
-  // back; and when a change removes the control that had focus (the main button changes from "Start
-  // job" to "Complete job", or goes), focus moves to the page rather than being lost.
+  // back; and when a change removes the control that had focus (the main button goes), focus moves to
+  // the page rather than being lost.
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const openingDialogFromMenu = useRef(false);
   const checkFocusOnUpdate = useRef(false);
@@ -166,18 +162,10 @@ export function JobActions({ job, timeZone, openSchedule }: JobActionsProps) {
       setScheduleOpen(true);
       return;
     }
-    if (
-      action !== WorkOrderAction.START &&
-      action !== WorkOrderAction.COMPLETE &&
-      action !== WorkOrderAction.MARK_NEEDS_RESCHEDULING &&
-      action !== WorkOrderAction.CANCEL
-    ) {
+    if (action !== WorkOrderAction.MARK_NEEDS_RESCHEDULING && action !== WorkOrderAction.CANCEL) {
       return;
     }
     openingDialogFromMenu.current = fromMenu;
-    if (action === WorkOrderAction.START) {
-      setEarlyHint(startsEarly(job.scheduledStart, new Date().getTime()));
-    }
     setDialog(action);
   };
 
@@ -190,16 +178,7 @@ export function JobActions({ job, timeZone, openSchedule }: JobActionsProps) {
   }
 
   const PrimaryIcon = primary === undefined ? null : ACTION_ICONS[primary];
-  const SecondaryIcon = secondary === undefined ? null : ACTION_ICONS[secondary];
   const customerName = job.customer.name;
-  const scheduledFor =
-    job.scheduledStart === null || job.scheduledEnd === null
-      ? null
-      : `${formatDateTime(job.scheduledStart, timeZone)} to ${formatTimeRange(
-          job.scheduledStart,
-          job.scheduledEnd,
-          timeZone,
-        )} ${formatTimeZoneName(job.scheduledStart, timeZone)}`;
 
   return (
     <>
@@ -229,13 +208,6 @@ export function JobActions({ job, timeZone, openSchedule }: JobActionsProps) {
         >
           <PrimaryIcon aria-hidden="true" />
           {JOB_ACTION_LABELS[primary]}
-        </Button>
-      )}
-
-      {secondary === undefined || SecondaryIcon === null ? null : (
-        <Button ref={scheduleButton} variant="outline" onClick={() => choose(secondary, false)}>
-          <SecondaryIcon aria-hidden="true" />
-          {JOB_ACTION_LABELS[secondary]}
         </Button>
       )}
 
@@ -304,81 +276,6 @@ export function JobActions({ job, timeZone, openSchedule }: JobActionsProps) {
       ) : null}
 
       <ConfirmDialog
-        open={dialog === WorkOrderAction.START}
-        onOpenChange={closeDialog}
-        title={`Start ${job.reference}?`}
-        consequence={
-          <div className="flex flex-col gap-3">
-            <p>
-              The job becomes In progress and the time you start is recorded. {customerName} sees
-              &ldquo;In progress&rdquo; on their job page. They are not sent a message.
-            </p>
-            {earlyHint && scheduledFor !== null ? (
-              <p
-                role="note"
-                className="rounded-lg bg-attention-soft p-3 font-medium text-attention"
-              >
-                This job is booked for {scheduledFor}, which is later than now. You can still start
-                it; the start recorded is the moment you confirm.
-              </p>
-            ) : null}
-          </div>
-        }
-        confirmLabel="Start job"
-        cancelLabel="Not yet"
-        onConfirm={async () => {
-          const { meta } = await change({ action: WorkOrderAction.START });
-          if (meta.startedBeforeSchedule) {
-            toast.warning(`${job.reference} was started before its booked time`, {
-              description: "The start is recorded as now.",
-            });
-          } else {
-            toast.success(`${job.reference} is in progress`, {
-              description: `${customerName} sees it as In progress.`,
-            });
-          }
-        }}
-      />
-
-      <ConfirmDialog
-        open={dialog === WorkOrderAction.COMPLETE}
-        onOpenChange={closeDialog}
-        title={`Complete ${job.reference}?`}
-        consequence={
-          <div className="flex flex-col gap-2">
-            <p>
-              The job is marked completed and cannot be changed afterwards. {customerName} is told
-              in their portal and by email, and reads the summary below on their job page.
-            </p>
-            <p>The job then appears under Ready to invoice.</p>
-          </div>
-        }
-        confirmLabel="Complete job"
-        reason={{
-          label: "Completion summary for the customer",
-          minLength: NOTE_LIMITS.completionSummary.minLength,
-          maxLength: NOTE_LIMITS.completionSummary.maxLength,
-          description:
-            "What was done, parts replaced, any advice. The customer reads this on their job page.",
-        }}
-        secondary={{
-          label: "Internal note (optional)",
-          maxLength: NOTE_LIMITS.internalNote.maxLength,
-          description: "Only your team sees this. It is never shown to the customer.",
-        }}
-        onConfirm={async (completionNote, internalNote) => {
-          await change({
-            action: WorkOrderAction.COMPLETE,
-            ...(completionNote !== undefined && { completionNote }),
-            ...(internalNote !== undefined && { internalNote }),
-          });
-          toast.success(`${job.reference} is complete`, {
-            description: `${customerName} is told, and the job is ready to invoice.`,
-          });
-        }}
-      />
-
-      <ConfirmDialog
         open={dialog === WorkOrderAction.MARK_NEEDS_RESCHEDULING}
         onOpenChange={closeDialog}
         title={`${job.reference} needs a new time?`}
@@ -387,7 +284,8 @@ export function JobActions({ job, timeZone, openSchedule }: JobActionsProps) {
             <p>
               The booked time is released, so the technician is free for it, and the job moves to
               Needs rescheduling until you book a new one. {customerName} is told we need to find a
-              new time, in their portal and by email.
+              new time, in their portal and by email, and the technician is told it is off their
+              schedule.
             </p>
             <p>
               They read only the message you write below, or a short standard line if you leave it
@@ -428,7 +326,8 @@ export function JobActions({ job, timeZone, openSchedule }: JobActionsProps) {
           <div className="flex flex-col gap-2">
             <p>
               The job is closed and cannot be reopened. Any booked time is released. {customerName}{" "}
-              is told it was cancelled, in their portal and by email.
+              is told it was cancelled, in their portal and by email, and a booked technician is
+              told too.
             </p>
             <p>
               They read only the message you write below, or a short standard line if you leave it

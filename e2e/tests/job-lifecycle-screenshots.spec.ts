@@ -97,13 +97,8 @@ for (const width of [360, 1440] as const) {
     await expectHydrated(page.getByRole("search", { name: "Search and filter jobs" }));
     await shoot(page, width, "admin-ready-to-invoice");
 
-    await openJob(page, scheduled, { expectButton: "Start job" });
+    await openJob(page, scheduled, { expectButton: "Reschedule" });
     await shoot(page, width, "admin-job-scheduled");
-    await page.getByRole("button", { name: "Start job", exact: true }).click();
-    await expect(page.getByRole("alertdialog")).toBeVisible();
-    await shoot(page, width, "admin-dialog-start");
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("alertdialog")).toBeHidden();
 
     await page.getByRole("button", { name: "More actions" }).click();
     await page.getByRole("menuitem", { name: "Needs rescheduling" }).click();
@@ -128,19 +123,8 @@ for (const width of [360, 1440] as const) {
     await page.keyboard.press("Escape");
     await expect(page.getByRole("alertdialog")).toBeHidden();
 
-    await openJob(page, started, { expectButton: "Complete job" });
+    await openJob(page, started);
     await shoot(page, width, "admin-job-in-progress");
-    await page.getByRole("button", { name: "Complete job", exact: true }).click();
-    const completeDialog = page.getByRole("alertdialog");
-    await completeDialog
-      .getByLabel(/Completion summary for the customer/)
-      .fill("Replaced the run capacitor and checked the cooling. The unit now reaches 68 degrees.");
-    await completeDialog
-      .getByLabel(/Internal note/)
-      .fill("Offer a surge protector at the next visit.");
-    await shoot(page, width, "admin-dialog-complete");
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("alertdialog")).toBeHidden();
 
     for (const [job, name] of [
       [completed, "admin-job-completed"],
@@ -150,6 +134,50 @@ for (const width of [360, 1440] as const) {
       await openJob(page, job);
       await shoot(page, width, name);
     }
+
+    // ---- The technician (D-120) ----------------------------------------------------------------
+    const field = await browser.newContext();
+    const tech = await field.newPage();
+    await useViewport(tech, width);
+    await loginAs(tech, jordan.signIn);
+    await expect(tech.getByRole("list", { name: "Assigned jobs" })).toBeVisible({
+      timeout: NAVIGATION_TIMEOUT,
+    });
+    await shoot(tech, width, "technician-jobs");
+    const openTechJob = async (job: { jobId: string; jobReference: string }) => {
+      await tech.goto(`/technician/jobs/${job.jobId}`);
+      await expect(tech.getByRole("heading", { level: 1, name: job.jobReference })).toBeVisible({
+        timeout: NAVIGATION_TIMEOUT,
+      });
+    };
+    await openTechJob(scheduled);
+    await expectHydrated(tech.getByRole("button", { name: "Start job", exact: true }));
+    await shoot(tech, width, "technician-job-scheduled");
+    await tech.getByRole("button", { name: "Start job", exact: true }).click();
+    await expect(tech.getByRole("alertdialog")).toBeVisible();
+    await shoot(tech, width, "technician-dialog-start");
+    await tech.keyboard.press("Escape");
+    await expect(tech.getByRole("alertdialog")).toBeHidden();
+    await openTechJob(started);
+    await expectHydrated(tech.getByRole("button", { name: "Complete job", exact: true }));
+    await shoot(tech, width, "technician-job-in-progress");
+    await tech.getByRole("button", { name: "Complete job", exact: true }).click();
+    const completeDialog = tech.getByRole("alertdialog");
+    await completeDialog
+      .getByLabel(/Completion summary for the customer/)
+      .fill("Replaced the run capacitor and checked the cooling. The unit now reaches 68 degrees.");
+    await completeDialog
+      .getByLabel(/Note for the business/)
+      .fill("Offer a surge protector at the next visit.");
+    await shoot(tech, width, "technician-dialog-complete");
+    await tech.keyboard.press("Escape");
+    await expect(tech.getByRole("alertdialog")).toBeHidden();
+    await tech.goto("/technician/profile");
+    await expect(tech.getByRole("heading", { level: 1, name: "Your profile" })).toBeVisible({
+      timeout: NAVIGATION_TIMEOUT,
+    });
+    await shoot(tech, width, "technician-profile");
+    await field.close();
 
     // ---- The customer -------------------------------------------------------------------------
     const context = await browser.newContext();

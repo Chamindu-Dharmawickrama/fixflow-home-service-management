@@ -89,10 +89,11 @@ describe("PATCH /admin/work-orders/:id/schedule (G.2)", () => {
         phone: "(212) 555-0151",
         email: "jordan.lee@coolbreeze.test",
         isActive: true,
+        canSignIn: true,
       },
+      // Starting it is Jordan's, not the admin's (D-120).
       availableActions: [
         WorkOrderAction.RESCHEDULE,
-        WorkOrderAction.START,
         WorkOrderAction.MARK_NEEDS_RESCHEDULING,
         WorkOrderAction.CANCEL,
       ],

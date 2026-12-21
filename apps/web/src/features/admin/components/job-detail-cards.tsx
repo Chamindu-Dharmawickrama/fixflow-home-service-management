@@ -10,6 +10,7 @@ import { ReferenceText } from "@/components/ui/reference-text";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { ActivityTimeline } from "@/features/activity/components/activity-timeline";
 import { formatAddressLines } from "@/features/portal/lib/format-address";
+import { WorkOrderUpdateList } from "@/features/technician/components/work-order-updates";
 import { formatTimeZoneName } from "@/lib/formatting/datetime";
 import { documentTotalRows } from "@/lib/formatting/document-totals";
 
@@ -135,6 +136,11 @@ export function JobScheduleCard({ job, timeZone }: CardProps) {
                   {technician.isActive ? null : (
                     <span className="text-ink-secondary">
                       Inactive: reschedule to give the job to someone else.
+                    </span>
+                  )}
+                  {technician.canSignIn ? null : (
+                    <span className="text-ink-secondary [overflow-wrap:anywhere]">
+                      Cannot sign in, so cannot start or complete this job.
                     </span>
                   )}
                   {technician.phone === null ? null : (
@@ -427,6 +433,70 @@ export function JobLinksCard({ job }: Pick<CardProps, "job">) {
 }
 
 /** The job's history with the staff who acted and the internal wording; the customer sees a shorter one. */
+/**
+ * Who moves the job on (D-120). Starting and completing are the technician's, from their own
+ * account, so a booked job says who will do it, and warns when that person cannot sign in: until
+ * their access is back or the job goes to someone else, nobody can start or complete it.
+ */
+export function JobProgressNotice({ job }: Pick<CardProps, "job">) {
+  const { technician } = job;
+  if (
+    technician === null ||
+    (job.status !== WorkOrderStatus.SCHEDULED && job.status !== WorkOrderStatus.IN_PROGRESS)
+  ) {
+    return null;
+  }
+  if (!technician.canSignIn) {
+    return (
+      <p
+        role="note"
+        className="rounded-lg border border-attention-edge bg-attention-soft p-3 text-sm font-medium text-attention [overflow-wrap:anywhere]"
+      >
+        {technician.name} cannot sign in, so nobody can{" "}
+        {job.status === WorkOrderStatus.SCHEDULED ? "start" : "complete"} this job. Turn their
+        sign-in back on from their technician page, or give the job to someone else.
+      </p>
+    );
+  }
+  return (
+    <p className="text-sm text-ink-secondary [overflow-wrap:anywhere]">
+      {technician.name} {job.status === WorkOrderStatus.SCHEDULED ? "starts" : "completes"} this job
+      from their own account. Their updates and any issues appear below.
+    </p>
+  );
+}
+
+/**
+ * The technician's progress updates and issue reports (D-120), newest first. Staff-only: the
+ * customer never sees them. Shown once the job has a technician or has updates.
+ */
+export function JobUpdatesCard({ job, timeZone }: CardProps) {
+  if (job.technician === null && job.updates.length === 0) {
+    return null;
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle as="h2">Technician updates</CardTitle>
+        <CardDescription>
+          Progress and issues the technician wrote on this job. The customer never sees these.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {job.updates.length === 0 ? (
+          <p className="text-sm text-ink-secondary">No updates yet.</p>
+        ) : (
+          <WorkOrderUpdateList
+            updates={job.updates}
+            timeZone={timeZone}
+            label="Technician updates on this job"
+          />
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function JobHistoryCard({ job, timeZone }: CardProps) {
   return (
     <Card>

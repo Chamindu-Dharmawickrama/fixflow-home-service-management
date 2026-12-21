@@ -29,6 +29,8 @@ datasource db {
 enum Role {
   BUSINESS_ADMIN
   CUSTOMER
+  /// A technician who signs in (D-120). Always linked to one `Technician` row.
+  TECHNICIAN
 
   @@map("role")
 }
@@ -126,8 +128,19 @@ enum NotificationType {
   INVOICE_ISSUED
   INVOICE_VOIDED
   PAYMENT_RECORDED
+  JOB_ASSIGNED
+  JOB_UNASSIGNED
+  JOB_ISSUE_REPORTED
 
   @@map("notification_type")
+}
+
+/// What a technician's note on a job is (D-120). Both kinds are staff-only.
+enum WorkOrderUpdateKind {
+  PROGRESS
+  ISSUE
+
+  @@map("work_order_update_kind")
 }
 
 enum EmailDeliveryStatus {
@@ -206,6 +219,9 @@ model User {
   notifications       Notification[]
   activityEvents      ActivityEvent[]
   settingsUpdated     BusinessSettings[]
+  /// The technician record of a `TECHNICIAN` user (D-120).
+  technician          Technician?
+  workOrderUpdates    WorkOrderUpdate[]
 
   @@map("users")
 }
@@ -516,9 +532,11 @@ model QuotationLineItem {
 // Technicians and work orders
 // ---------------------------------------------------------------------------------------------
 
-/// A resource the business can assign to a job. Not a user; has no login.
+/// A resource the business can assign to a job. The admin may give the technician sign-in access
+/// (D-120): `userId` then points at their `TECHNICIAN` user, one user per technician.
 model Technician {
   id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId        String?  @unique @map("user_id") @db.Uuid
   name          String
   phone         String?
   email         String?
@@ -530,6 +548,7 @@ model Technician {
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  user       User?       @relation(fields: [userId], references: [id], onDelete: Restrict)
   workOrders WorkOrder[]
 
   @@map("technicians")
@@ -569,18 +588,36 @@ model WorkOrder {
   createdAt              DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  request    ServiceRequest  @relation(fields: [requestId], references: [id], onDelete: Restrict)
-  quotation  Quotation       @relation(fields: [quotationId], references: [id], onDelete: Restrict)
-  customer   CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  service    Service         @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-  technician Technician?     @relation(fields: [technicianId], references: [id], onDelete: Restrict)
-  createdBy  User            @relation("WorkOrderCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  request    ServiceRequest    @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  quotation  Quotation         @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  customer   CustomerProfile   @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  service    Service           @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  technician Technician?       @relation(fields: [technicianId], references: [id], onDelete: Restrict)
+  createdBy  User              @relation("WorkOrderCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
   invoices   Invoice[]
+  updates    WorkOrderUpdate[]
 
   @@index([technicianId, scheduledStart])
   @@index([status, scheduledStart])
   @@index([customerId])
   @@map("work_orders")
+}
+
+/// A technician's progress update or issue report on a job (D-120). Append-only, staff-only: a
+/// customer never reads it. The author is the technician user who wrote it.
+model WorkOrderUpdate {
+  id           String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workOrderId  String              @map("work_order_id") @db.Uuid
+  authorUserId String              @map("author_user_id") @db.Uuid
+  kind         WorkOrderUpdateKind
+  message      String
+  createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  workOrder WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
+  author    User      @relation(fields: [authorUserId], references: [id], onDelete: Restrict)
+
+  @@index([workOrderId, createdAt])
+  @@map("work_order_updates")
 }
 
 // ---------------------------------------------------------------------------------------------

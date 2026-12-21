@@ -32,7 +32,8 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
 
 /**
  * Customer area (`/portal/*`). A visitor with a stale session goes to sign-in, an admin goes to
- * their dashboard (they have no customer record to show), and a customer gets the portal. The API
+ * their dashboard and a technician to their jobs (neither has a customer record to show), and a
+ * customer gets the portal. The API
  * scopes every record to the signed-in customer, so this gate decides only what to render.
  */
 async function PortalGate({ children }: { children: ReactNode }) {
@@ -58,7 +59,7 @@ async function PortalGate({ children }: { children: ReactNode }) {
   if (session.status === "no-access") {
     return <NoAccessPage />;
   }
-  if (session.user.role === Role.BUSINESS_ADMIN) {
+  if (session.user.role !== Role.CUSTOMER) {
     redirect(roleHomePath(session.user.role));
   }
 

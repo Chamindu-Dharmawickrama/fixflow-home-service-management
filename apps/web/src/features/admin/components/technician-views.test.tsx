@@ -303,9 +303,12 @@ describe("TechnicianDetailsCard", () => {
     expect(screen.getByText(/Senior technician\. Takes the diagnostic visits/)).toBeVisible();
   });
 
-  it("says for whom it is, and that the technician cannot sign in", () => {
+  it("says who sees these details: the technician their own, the team the notes (D-120)", () => {
     render(<TechnicianDetailsCard technician={adminTechnician()} />);
-    expect(screen.getByText(/For your team only\. Jordan cannot sign in/)).toBeVisible();
+    expect(
+      screen.getByText(/Jordan sees their contact details and specialties on their profile/),
+    ).toBeVisible();
+    expect(screen.getByText(/the notes are for your team only/)).toBeVisible();
   });
 
   it("says what is missing instead of leaving a gap", () => {

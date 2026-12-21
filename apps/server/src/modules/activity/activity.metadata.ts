@@ -41,6 +41,8 @@ export const ACTIVITY_METADATA_KEYS = {
   // Choices and flags
   preferredWindow: "string",
   visibility: "string",
+  /** A technician's note on a job: PROGRESS or ISSUE (D-120). The note itself is its own record. */
+  updateKind: "string",
   isActive: "boolean",
   isPublished: "boolean",
   // Ids of related records

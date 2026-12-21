@@ -13,6 +13,8 @@ import type { NavGroup, NavItem } from "@/lib/navigation";
  *   T13 Customers, T14 Quotations, T19 Calendar, T20 Invoices, …). The admin's "Account" page lives in the user menu, not here.
  * - `portal`: the customer portal top bar (T05 has the overview; T10 adds Profile, T11 Requests,
  *   T18 Jobs, T22 Invoices, …).
+ * - `technician`: the technician area's top bar (T28, D-120): their jobs, their finished work and
+ *   their profile.
  *
  * The shells take their items from here by default. The dev-only `/styleguide` passes its own
  * example items to the shells so they can be shown with realistic content.
@@ -55,9 +57,21 @@ export const NAVIGATION = {
     { label: "Invoices", href: "/portal/invoices", icon: "receipt" },
     { label: "Profile", href: "/portal/profile", icon: "user" },
   ] as readonly NavItem[],
+  technician: [
+    { label: "My jobs", href: "/technician", icon: "briefcase", match: "exact" },
+    { label: "Completed", href: "/technician/completed", icon: "circle-check" },
+    { label: "Profile", href: "/technician/profile", icon: "user" },
+  ] as readonly NavItem[],
 } as const;
 
 /** The navigation a signed-in role may be shown. The server still enforces access to every route. */
 export function navigationForRole(role: Role): readonly NavGroup[] | readonly NavItem[] {
-  return role === Role.BUSINESS_ADMIN ? NAVIGATION.admin : NAVIGATION.portal;
+  switch (role) {
+    case Role.BUSINESS_ADMIN:
+      return NAVIGATION.admin;
+    case Role.TECHNICIAN:
+      return NAVIGATION.technician;
+    case Role.CUSTOMER:
+      return NAVIGATION.portal;
+  }
 }

@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 import { DEMO_SETTINGS } from "../db/seed-data.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { BUSINESS_SETTINGS_ID, type PrismaClient } from "../lib/db.js";
@@ -201,13 +203,41 @@ export function createInvoice(
   });
 }
 
-export function createTechnician(
+export interface TechnicianFixtureOptions {
+  /**
+   * Their sign-in (D-120): `active` by default, because only a technician who can sign in can be
+   * given a job; `disabled` for one whose access was turned off, `none` for one who never had it.
+   */
+  signIn?: "active" | "disabled" | "none";
+  /** The sign-in email; one is made up when left out. */
+  signInEmail?: string;
+  /** The sign-in password hash; a placeholder (nobody can sign in) when left out. */
+  passwordHash?: string;
+}
+
+/** A technician record, with a linked `TECHNICIAN` user unless `signIn` is `none`. */
+export async function createTechnician(
   prisma: PrismaClient,
   overrides: Partial<Prisma.TechnicianUncheckedCreateInput> = {},
+  options: TechnicianFixtureOptions = {},
 ) {
   const n = next();
+  const name = overrides.name ?? `Fixture Technician ${n}`;
+  const signIn = options.signIn ?? "active";
+  const user =
+    signIn === "none"
+      ? null
+      : await createUser(prisma, {
+          // A random part too: the E2E suite runs this in several processes on one database.
+          email:
+            options.signInEmail ?? `technician-${n}-${randomBytes(4).toString("hex")}@example.test`,
+          name,
+          role: "TECHNICIAN",
+          isActive: signIn === "active",
+          ...(options.passwordHash !== undefined && { passwordHash: options.passwordHash }),
+        });
   return prisma.technician.create({
-    data: { name: `Fixture Technician ${n}`, calendarColor: "blue", ...overrides },
+    data: { name, calendarColor: "blue", ...overrides, userId: user?.id ?? null },
   });
 }
 

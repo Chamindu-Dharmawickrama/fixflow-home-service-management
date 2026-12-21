@@ -2,6 +2,7 @@ import {
   type AdminWorkOrderDto,
   type AdminWorkOrderListResponse,
   ErrorCode,
+  type TechnicianJobDto,
   WorkOrderAction,
   WorkOrderStatus,
 } from "@fixflow/shared";
@@ -19,6 +20,7 @@ import {
   schedule,
   scheduleBody,
   scheduleRequest,
+  technicianTransition,
   type WorkOrderWorld,
   workOrderWorld,
 } from "../../test/work-order-world.js";
@@ -68,8 +70,19 @@ function bodyFor(action: LifecycleAction, status: WorkOrderStatus, extra: object
   return { action, expectedStatus: status, ...fields, ...extra };
 }
 
-function transition(w: WorkOrderWorld, id: string, body: object, cookie = w.adminCookie) {
-  return w.client.post(`${ADMIN_WORK_ORDERS}/${id}/transitions`, { cookie }).send(body);
+/**
+ * Sends a transition the way the product does (D-120): starting and completing come from the job's
+ * technician (Jordan) to the technician area, the other actions from the admin. With `cookie` the
+ * request goes to the admin endpoint as that caller, whatever the action.
+ */
+function transition(w: WorkOrderWorld, id: string, body: object, cookie?: string) {
+  const action = (body as { action?: unknown }).action;
+  if (cookie === undefined && (action === A.START || action === A.COMPLETE)) {
+    return technicianTransition(w, id, body);
+  }
+  return w.client
+    .post(`${ADMIN_WORK_ORDERS}/${id}/transitions`, { cookie: cookie ?? w.adminCookie })
+    .send(body);
 }
 
 /** A job scheduled for 10:00 to 12:00 on 3 March with Jordan, the real way. */
@@ -83,16 +96,22 @@ async function startedJob(w: WorkOrderWorld) {
   const job = await scheduledJob(w);
   const response = await transition(w, job.id, bodyFor(A.START, S.SCHEDULED));
   expect(response.status).toBe(200);
-  return dataOf<AdminWorkOrderDto>(response);
+  // The technician's answer is their own view; the tests read the job as the business sees it.
+  return dataOf<AdminWorkOrderDto>(
+    await w.client.get(`${ADMIN_WORK_ORDERS}/${job.id}`, { cookie: w.adminCookie }),
+  );
 }
 
-/** A job inserted straight into `status`, with the columns that status implies. */
+/**
+ * A job inserted straight into `status`, with the columns that status implies. Jordan is its
+ * technician whatever the status, so a refusal is judged on the status and not on whose job it is.
+ */
 async function jobIn(w: WorkOrderWorld, status: WorkOrderStatus) {
   const booked = status === S.SCHEDULED || status === S.IN_PROGRESS;
   const job = await insertJob(w, {
     status,
+    technicianId: w.jordan.id,
     ...(booked && {
-      technicianId: w.jordan.id,
       start: at(DAY, "10:00"),
       end: at(DAY, "12:00"),
     }),
@@ -181,15 +200,21 @@ describe("POST /admin/work-orders/:id/transitions: START (G.1)", () => {
     const response = await transition(w, job.id, bodyFor(A.START, S.SCHEDULED));
 
     expect(response.status).toBe(200);
-    const body = response.body as { data: AdminWorkOrderDto; meta: object };
+    // The technician's answer is their view of the job (D-120).
+    const body = response.body as { data: TechnicianJobDto; meta: object };
     expect(body.data).toMatchObject({
       id: job.id,
       status: S.IN_PROGRESS,
       statusLabel: "In progress",
       startedAt: "2026-03-03T15:20:00.000Z",
       completedAt: null,
-      availableActions: [A.COMPLETE, A.MARK_NEEDS_RESCHEDULING],
+      availableActions: ["ADD_PROGRESS", "REPORT_ISSUE", "COMPLETE"],
     });
+    // The admin is offered the rest: no Complete.
+    const admin = dataOf<AdminWorkOrderDto>(
+      await w.client.get(`${ADMIN_WORK_ORDERS}/${job.id}`, { cookie: w.adminCookie }),
+    );
+    expect(admin.availableActions).toEqual([A.MARK_NEEDS_RESCHEDULING]);
     expect(body.meta).toEqual({ startedBeforeSchedule: false });
     expect(await storedJob(job.id)).toMatchObject({
       status: S.IN_PROGRESS,
@@ -209,7 +234,7 @@ describe("POST /admin/work-orders/:id/transitions: START (G.1)", () => {
     expect(dataOf<AdminWorkOrderDto>(response).status).toBe(S.IN_PROGRESS);
     const event = await lastEventOf(job.id);
     expect(event.summary).toBe(
-      `Morgan Reyes started job ${job.reference} before its scheduled start.`,
+      `Jordan Lee started job ${job.reference} before its scheduled start.`,
     );
   });
 
@@ -221,7 +246,7 @@ describe("POST /admin/work-orders/:id/transitions: START (G.1)", () => {
     const response = await transition(w, job.id, bodyFor(A.START, S.SCHEDULED));
 
     expect((response.body as { meta: object }).meta).toEqual({ startedBeforeSchedule: false });
-    expect((await lastEventOf(job.id)).summary).toBe(`Morgan Reyes started job ${job.reference}.`);
+    expect((await lastEventOf(job.id)).summary).toBe(`Jordan Lee started job ${job.reference}.`);
   });
 
   it("records the start for both audiences and tells the customer nothing by notification or email", async () => {
@@ -238,7 +263,8 @@ describe("POST /admin/work-orders/:id/transitions: START (G.1)", () => {
       toStatus: S.IN_PROGRESS,
       publicSummary: "We started work on your job.",
       customerId: w.alex.profile.id,
-      actorUserId: w.admin.id,
+      // The technician started it (D-120).
+      actorUserId: w.jordan.userId,
     });
     expect(event.metadata).toEqual({
       workOrderReference: job.reference,
@@ -360,9 +386,10 @@ describe("POST /admin/work-orders/:id/transitions: MARK_NEEDS_RESCHEDULING (G.1)
     );
     const after = await footprint(w);
 
-    expect(after.notifications).toBe(before.notifications + 1);
+    // The customer, and the technician whose day the visit left (D-120).
+    expect(after.notifications).toBe(before.notifications + 2);
     const notification = await prisma.notification.findFirstOrThrow({
-      where: { type: "JOB_NEEDS_RESCHEDULING" },
+      where: { type: "JOB_NEEDS_RESCHEDULING", recipientUserId: w.alex.user.id },
     });
     expect(notification).toMatchObject({
       recipientUserId: w.alex.user.id,
@@ -428,16 +455,20 @@ describe("POST /admin/work-orders/:id/transitions: COMPLETE (G.2)", () => {
     const response = await transition(w, job.id, bodyFor(A.COMPLETE, S.IN_PROGRESS));
 
     expect(response.status).toBe(200);
-    expect(dataOf<AdminWorkOrderDto>(response)).toMatchObject({
+    expect(dataOf<TechnicianJobDto>(response)).toMatchObject({
       status: S.COMPLETED,
       statusLabel: "Completed",
       completedAt: "2026-03-03T16:45:00.000Z",
       completionNote: COMPLETION_NOTE,
       internalCompletionNote: INTERNAL_NOTE,
-      // A completed job is ready for its invoice (T20); it has none yet.
-      availableActions: [A.CREATE_INVOICE],
-      invoice: null,
+      availableActions: [],
     });
+    // A completed job is ready for its invoice (T20); it has none yet.
+    expect(
+      dataOf<AdminWorkOrderDto>(
+        await w.client.get(`${ADMIN_WORK_ORDERS}/${job.id}`, { cookie: w.adminCookie }),
+      ),
+    ).toMatchObject({ availableActions: [A.CREATE_INVOICE], invoice: null });
     expect(await storedJob(job.id)).toMatchObject({
       status: S.COMPLETED,
       completedAt: "2026-03-03T16:45:00.000Z",
@@ -510,15 +541,16 @@ describe("POST /admin/work-orders/:id/transitions: COMPLETE (G.2)", () => {
       fromStatus: S.IN_PROGRESS,
       toStatus: S.COMPLETED,
       publicSummary: "We marked your job as complete.",
-      summary: `Morgan Reyes completed job ${job.reference}.`,
+      summary: `Jordan Lee completed job ${job.reference}.`,
     });
     expect(event.metadata).toEqual({ workOrderReference: job.reference });
 
+    // The customer is told, and so is every admin, so the job can be invoiced (D-120).
     const after = await footprint(w);
-    expect(after.notifications).toBe(before.notifications + 1);
+    expect(after.notifications).toBe(before.notifications + 2);
     expect(after.emails).toBe(before.emails + 1);
     const notification = await prisma.notification.findFirstOrThrow({
-      where: { type: "JOB_COMPLETED" },
+      where: { type: "JOB_COMPLETED", recipientUserId: w.alex.user.id },
     });
     expect(notification).toMatchObject({
       recipientUserId: w.alex.user.id,
@@ -695,6 +727,8 @@ describe("a disallowed action leaves the job as it was (G.1: 409)", () => {
   it("will not complete a job that is still pending scheduling (spec 6.4)", async () => {
     const w = await workOrderWorld(prisma);
     const job = await newJob(w);
+    // Jordan's, so the refusal is about the status and not about whose job it is (D-120).
+    await prisma.workOrder.update({ where: { id: job.id }, data: { technicianId: w.jordan.id } });
     const stored = await storedJob(job.id);
     const written = await footprint(w);
 
@@ -987,7 +1021,8 @@ describe("failures", () => {
 
     expect(response.status).toBe(200);
     expect((await storedJob(job.id)).status).toBe(S.COMPLETED);
-    expect(await prisma.notification.count({ where: { type: "JOB_COMPLETED" } })).toBe(1);
+    // The customer's and the admin's (D-120).
+    expect(await prisma.notification.count({ where: { type: "JOB_COMPLETED" } })).toBe(2);
     expect(await prisma.emailDeliveryLog.count({ where: { status: "FAILED" } })).toBe(1);
   });
 
@@ -1055,7 +1090,8 @@ describe("two people acting at once (SEC-TXN-04)", () => {
 
     expect([a.status, b.status].sort()).toEqual([200, 409]);
     expect(after.events).toBe(before.events + 1);
-    expect(after.notifications).toBe(before.notifications + 1);
+    // One for the customer and one for the admin (D-120), from the one completion that won.
+    expect(after.notifications).toBe(before.notifications + 2);
     expect(after.emails).toBe(before.emails + 1);
   });
 

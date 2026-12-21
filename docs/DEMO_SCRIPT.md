@@ -2,15 +2,15 @@
 
 A walk-through for a video or a live demonstration. It follows the primary journey end to end on the real running application, with fictional data, and shows the result a buyer cares about rather than the code. The clicks below are the ones the project's hosted journey test drives, so each screen and label exists as written.
 
-**Total: about 2 minutes 50 seconds.** If you need under 2 minutes, drop scenes 1's service page and 8's PDF, and say less in 6.
+**Total: about 3 minutes.** If you need under 2 minutes, drop scene 1's service page, the progress update in scene 7 and scene 9's PDF, and say less in 6 and 7.
 
 ## Before you record
 
 1. **Start from clean data.** Reset the demo so the dashboard, the calendar and Alex's portal are in their showcase state:
    - local: `DEMO_MODE=true CONFIRM_DEMO_RESET=fixflow_dev npm run db:reset-demo` (the value must be the name of the database in `DATABASE_URL`; the command refuses otherwise);
    - hosted: run the **reset-demo** GitHub Actions workflow, or the command from [DEPLOYMENT.md](DEPLOYMENT.md#6a-the-demos-data-showcase-reset-and-safeguards).
-2. **Two browser windows**, one normal and one private, side by side or switched with a keyboard shortcut, so you can be the customer and the admin without signing out. Window size about 1440 × 900; browser zoom 100%; hide bookmarks and extensions.
-3. **Sign in beforehand** (off camera): the customer window as **Alex Morgan** `alex.morgan@example.test`, the admin window as **Morgan Reyes** `admin@demo.fixflow.test`. The sign-in page's "Demo accounts" panel prints the published demo passwords, so do not record that page. The passwords are in the [README](../README.md#demo-accounts) for a local run; a hosted demo uses its own.
+2. **Three browser windows** (or browser profiles), each with its own cookies, switched with a keyboard shortcut, so you can be the customer, the admin and the technician without signing out. A normal and a private window share nothing; for the third use a second browser or profile. Window size about 1440 × 900; browser zoom 100%; hide bookmarks and extensions. The technician window also works well at phone width (about 390 px), which is how a technician uses it.
+3. **Sign in beforehand** (off camera): the customer window as **Alex Morgan** `alex.morgan@example.test`, the admin window as **Morgan Reyes** `admin@demo.fixflow.test`, the technician window as **Jordan Lee** `jordan.lee@coolbreeze.test`. The sign-in page's "Demo accounts" panel prints the published demo passwords, so do not record that page. The passwords are in the [README](../README.md#demo-accounts) for a local run; a hosted demo uses its own.
 4. **Close the demo banner's distraction** only if you like: it says the business is fictional, which is true and worth leaving in the first shot.
 5. **Check Jordan Lee is free** on the day you will book (the demo data keeps three free days this week). The scheduling dialog tells you.
 6. Notifications are real. Alex has three unread and the admin has eight; that is fine, and it shows the bell.
@@ -80,7 +80,7 @@ A walk-through for a video or a live demonstration. It follows the primary journ
 
 **Say:** "The customer reads exactly what was sent and answers once. Pressing twice, or from two tabs, can only ever record one answer."
 
-### 6. The admin schedules and completes the job (1:35 – 2:05)
+### 6. The admin creates the job and books the technician (1:35 – 1:55)
 
 **Window:** admin.
 
@@ -89,13 +89,26 @@ A walk-through for a video or a live demonstration. It follows the primary journ
 | Open the request's page again (or **Requests** and the request) | Status **Accepted** and a **Create job** button |
 | **Create job** | A job such as `JOB-2026-00014`, status **Pending scheduling**, and the scheduling dialog already open |
 | **Date**: tomorrow or the next free day (the dialog lists Jordan's other jobs that day and checks the exact time; the demo data books Jordan on one of the next working days); **Start time** 10:00; leave **How long**; **Technician** Jordan Lee | "Times in America/New_York (EST)" and the check "Jordan Lee is free at that time." |
-| **Schedule visit** | "JOB-… is scheduled"; status **Scheduled**; the appointment card names Jordan Lee |
-| **Start job**, then **Start job** in the dialog | The dialog notes the booked time is later than now (it warns, it does not block); status **In progress** |
-| **Complete job**, write "Replaced the failed run capacitor on the outdoor unit and checked the refrigerant pressure. The system now cools normally.", then **Complete job** | "JOB-… is complete"; status **Completed**; the page shows **Create invoice** |
+| **Schedule visit** | "JOB-… is scheduled"; status **Scheduled**; the appointment card names Jordan Lee, and a line says Jordan starts this job from their own account. There is no **Start job** button for the admin. |
 
-**Say:** "The business creates one job from the accepted quotation and books it with a technician. The system refuses to double-book that technician. The summary I just wrote is what the customer will read; internal notes never go to the customer."
+**Say:** "The business creates one job from the accepted quotation and books it with a technician. The system refuses to double-book that technician, and only offers technicians who can sign in. From here the job belongs to Jordan: only the technician on the job can start and complete it."
 
-### 7. The admin issues the invoice and records payment (2:05 – 2:30)
+### 7. The technician starts, reports and completes the job (1:55 – 2:25)
+
+**Window:** technician (Jordan).
+
+| Click | You see |
+| --- | --- |
+| **My jobs** (reload if the page was already open) | The bell shows a new notification for the job; the job card under the assigned jobs, with the customer, the address and the booked time. No prices anywhere. |
+| Open the job, then **Start job** and **Start job** in the dialog | The visit is booked for later, so a notice says "JOB-… was started before its booked time" (it warns, it does not block; the start is recorded as now); status **In progress**; the update form appears |
+| Under **Add an update**, write "Old capacitor removed; waiting for the system to cool down.", then **Add progress update** | "Progress update added"; the update in the list with a **Progress update** badge |
+| **Complete job**, write "Replaced the failed run capacitor on the outdoor unit and checked the refrigerant pressure. The system now cools normally.", then **Complete job** | "JOB-… is complete"; status **Completed**; the job moves to **Completed**, and the business is told so it can send the invoice |
+
+**Say:** "Jordan sees only the jobs the business gave them, with no money on them. They start the job on site, write progress as they go, and can report an issue the business has to act on. Those updates stay with the business. The completion summary is what the customer will read."
+
+Optional: **Report an issue** with "The replacement part is the wrong size." before completing, then switch to the admin window: the bell has the issue, and the job page shows it under **Technician updates** with an **Issue reported** badge.
+
+### 8. The admin issues the invoice and records payment (2:25 – 2:45)
 
 **Window:** admin.
 
@@ -108,7 +121,7 @@ A walk-through for a video or a live demonstration. It follows the primary journ
 
 **Say:** "FixFlow takes no money. A payment here is a record of money the business already received. It records the amount, the date and how, and the status follows from the numbers. If I made a mistake I would void the payment with a reason and the history keeps both."
 
-### 8. The customer sees the final state (2:30 – 2:50)
+### 9. The customer sees the final state (2:45 – 3:05)
 
 **Window:** customer.
 
@@ -122,12 +135,13 @@ A walk-through for a video or a live demonstration. It follows the primary journ
 
 ## Closing line (about 10 seconds)
 
-"That is FixFlow: a request, a quotation, a booked job, an invoice and a payment, in one connected application for a small service business. It is a portfolio project with fictional data. The code, the tests and the architecture notes are in the repository."
+"That is FixFlow: a request, a quotation, a booked job the technician carries out, an invoice and a payment, in one connected application for a small service business. It is a portfolio project with fictional data. The code, the tests and the architecture notes are in the repository."
 
 ## Optional extras (if you have time)
 
 - **Phone view:** resize to 390 px wide and show Alex's portal overview; "Action required" comes first.
 - **The calendar:** `/app/calendar`, the week view with Jordan Lee's visit in their colour.
+- **The technician's side:** in Jordan's window open **Completed** (the finished work, most recent first) and **Profile** (contact details, specialties, whether the business can book new jobs with them, and a password change). In the admin window, **Technicians** and Jordan show the **Sign-in** card, where the business gives a technician an account and a temporary password, resets it or turns sign-in off.
 - **Another customer:** sign in as Priya Shah `priya.shah@example.test` and show that Alex's request is nowhere in her portal.
 
 ## After recording

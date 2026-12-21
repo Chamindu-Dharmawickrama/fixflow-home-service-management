@@ -59,10 +59,11 @@ interface SessionLookupRow {
   role: Role;
   isActive: boolean;
   customerId: string | null;
+  technicianId: string | null;
 }
 
 /**
- * Reads the session, its user and the user's customer record in ONE query (D-118). This runs before
+ * Reads the session, its user and the user's customer or technician record in ONE query (D-118). This runs before
  * every protected request. Prisma would load the nested relations with one query per level, three
  * round trips in a row, and each round trip costs the full distance to the database in production.
  * The integration tests of `requireAuth` (auth.session.int.test.ts) cover every column read here.
@@ -79,10 +80,12 @@ async function findSession(
            u.email,
            u.role::text   AS role,
            u.is_active    AS "isActive",
-           c.id           AS "customerId"
+           c.id           AS "customerId",
+           t.id           AS "technicianId"
       FROM sessions s
       JOIN users u ON u.id = s.user_id
       LEFT JOIN customer_profiles c ON c.user_id = u.id
+      LEFT JOIN technicians t ON t.user_id = u.id
      WHERE s.token_hash = ${tokenHash}`;
   return rows[0];
 }
@@ -117,6 +120,7 @@ export async function resolveSession(
     email: session.email,
     sessionId: session.id,
     ...(session.customerId !== null && { customerId: session.customerId }),
+    ...(session.technicianId !== null && { technicianId: session.technicianId }),
   };
 
   if (shouldRenewSession(session.lastUsedAt, now)) {

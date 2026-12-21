@@ -28,6 +28,7 @@ import { createSettingsRouter } from "./modules/settings/settings.routes.js";
 import { createAdminTechniciansRouter } from "./modules/technicians/technicians.routes.js";
 import { createWorkOrdersRouter } from "./modules/work-orders/work-orders.customer.routes.js";
 import { createAdminWorkOrdersRouter } from "./modules/work-orders/work-orders.routes.js";
+import { createTechnicianAreaRouter } from "./modules/work-orders/work-orders.technician.routes.js";
 
 /** Largest JSON body accepted; larger requests get `413 PAYLOAD_TOO_LARGE`. */
 const JSON_BODY_LIMIT = "100kb";
@@ -97,6 +98,8 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): Expres
   // The customer's own invoices and the invoice PDF (the admin's are above).
   app.use(`${API_PREFIX}/invoices`, createInvoicesRouter(deps));
   app.use(`${API_PREFIX}/work-orders`, createWorkOrdersRouter(deps));
+  // The technician's own jobs and profile (T28, D-120).
+  app.use(`${API_PREFIX}/technician`, createTechnicianAreaRouter(deps));
   // These two serve both the public and the admin paths of their module (`/settings/public` and
   // `/admin/settings`, `/services` and `/admin/services`), so they are mounted on the prefix itself.
   app.use(API_PREFIX, createSettingsRouter(deps));

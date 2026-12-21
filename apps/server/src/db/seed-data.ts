@@ -179,8 +179,10 @@ export interface DemoAccount {
   email: string;
   name: string;
   /** Which environment variable holds this account's password. */
-  passwordVariable: "DEMO_ADMIN_PASSWORD" | "DEMO_CUSTOMER_PASSWORD";
-  role: "BUSINESS_ADMIN" | "CUSTOMER";
+  passwordVariable: "DEMO_ADMIN_PASSWORD" | "DEMO_CUSTOMER_PASSWORD" | "DEMO_TECHNICIAN_PASSWORD";
+  role: "BUSINESS_ADMIN" | "CUSTOMER" | "TECHNICIAN";
+  /** Technicians only: the name of the technician record (in {@link DEMO_TECHNICIANS}) it signs in as. */
+  technicianName?: string;
   /** Customers only. */
   phone?: string;
   address?: {
@@ -232,5 +234,13 @@ export const DEMO_ACCOUNTS: readonly DemoAccount[] = [
       postalCode: "10998",
       accessNotes: "Side gate is latched but not locked. Please call on arrival.",
     },
+  },
+  {
+    // The demo technician (D-120): signs in to the technician area as Jordan Lee.
+    email: "jordan.lee@coolbreeze.test",
+    name: "Jordan Lee",
+    passwordVariable: "DEMO_TECHNICIAN_PASSWORD",
+    role: "TECHNICIAN",
+    technicianName: "Jordan Lee",
   },
 ];

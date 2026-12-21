@@ -4,7 +4,7 @@ import type { AppDeps } from "../../deps.js";
 import { forbidden } from "../../lib/errors.js";
 import { rateLimitByName } from "../../middleware/rate-limit.js";
 import { validate } from "../../middleware/validate.js";
-import { canActAsAdmin, canActAsCustomer } from "../auth/auth.domain.js";
+import { canActAsAdmin, canActAsCustomer, canActAsTechnician } from "../auth/auth.domain.js";
 import { authOf, createAuthMiddleware } from "../auth/auth.middleware.js";
 import {
   listNotificationsQuerySchema,
@@ -26,13 +26,16 @@ export function createNotificationsRouter(deps: AppDeps): Router {
   const { requireAuth } = createAuthMiddleware(deps);
 
   /**
-   * Both roles may read their notifications, but an admin who has been removed from the allowlist
-   * is treated as having no access (D-71), so they cannot read what was sent to admins.
+   * Every role may read their notifications, but an admin who has been removed from the allowlist
+   * is treated as having no access (D-71), so they cannot read what was sent to admins, and a
+   * technician user needs their technician record (D-120).
    */
   const requireNotificationAccess: RequestHandler = (req, _res, next) => {
     const auth = authOf(req);
     next(
-      canActAsAdmin(auth, config.auth.adminEmails) || canActAsCustomer(auth)
+      canActAsAdmin(auth, config.auth.adminEmails) ||
+        canActAsCustomer(auth) ||
+        canActAsTechnician(auth)
         ? undefined
         : forbidden(),
     );

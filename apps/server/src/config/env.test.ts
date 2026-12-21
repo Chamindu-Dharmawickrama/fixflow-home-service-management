@@ -365,6 +365,7 @@ describe("loadDemoPasswords", () => {
   const VALID = {
     DEMO_ADMIN_PASSWORD: "a-demo-admin-password",
     DEMO_CUSTOMER_PASSWORD: "a-demo-customer-password",
+    DEMO_TECHNICIAN_PASSWORD: "a-demo-technician-password",
   };
 
   function demoError(env: Record<string, string>): ConfigError {
@@ -377,10 +378,11 @@ describe("loadDemoPasswords", () => {
     throw new Error("Expected loadDemoPasswords to throw a ConfigError");
   }
 
-  it("returns both passwords", () => {
+  it("returns the three passwords", () => {
     expect(loadDemoPasswords(VALID)).toEqual({
       admin: "a-demo-admin-password",
       customer: "a-demo-customer-password",
+      technician: "a-demo-technician-password",
     });
   });
 
@@ -390,12 +392,16 @@ describe("loadDemoPasswords", () => {
     expect(error.problems.map((problem) => problem.variable)).toEqual([
       "DEMO_ADMIN_PASSWORD",
       "DEMO_CUSTOMER_PASSWORD",
+      "DEMO_TECHNICIAN_PASSWORD",
     ]);
     expect(error.message).toContain("is required to seed the demo accounts");
   });
 
   it("names the one that is missing and never prints a value", () => {
-    const error = demoError({ DEMO_ADMIN_PASSWORD: "an-admin-password-do-not-print" });
+    const error = demoError({
+      DEMO_ADMIN_PASSWORD: "an-admin-password-do-not-print",
+      DEMO_TECHNICIAN_PASSWORD: "a-technician-password-do-not-print",
+    });
 
     expect(error.problems.map((problem) => problem.variable)).toEqual(["DEMO_CUSTOMER_PASSWORD"]);
     expect(error.message).not.toContain("do-not-print");
@@ -598,6 +604,10 @@ describe("the example environment file", () => {
     expect(admin.length).toBeGreaterThan(0);
     expect(checkPasswordPolicy(admin, { email: "admin@demo.fixflow.test" })).toBeUndefined();
     expect(checkPasswordPolicy(customer, { email: "alex.morgan@example.test" })).toBeUndefined();
+    const technician = example.DEMO_TECHNICIAN_PASSWORD ?? "";
+    expect(
+      checkPasswordPolicy(technician, { email: "jordan.lee@coolbreeze.test" }),
+    ).toBeUndefined();
   });
 
   it("lists the demo admin in ADMIN_EMAILS, because requireAdmin re-checks the allowlist (D-08)", () => {
@@ -624,6 +634,7 @@ describe("loadDemoPasswords and the password policy", () => {
       loadDemoPasswords({
         DEMO_ADMIN_PASSWORD: "Password123!",
         DEMO_CUSTOMER_PASSWORD: "a-demo-customer-password",
+        DEMO_TECHNICIAN_PASSWORD: "a-demo-technician-password",
       });
     } catch (error) {
       thrown = error;

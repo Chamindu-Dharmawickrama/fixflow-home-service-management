@@ -118,6 +118,7 @@ const EXPECTED: Readonly<Record<string, string>> = {
   TEST_DATABASE_URL: "a postgresql:// connection URL with a host and a database name",
   DEMO_ADMIN_PASSWORD: DEMO_PASSWORD_EXPECTED,
   DEMO_CUSTOMER_PASSWORD: DEMO_PASSWORD_EXPECTED,
+  DEMO_TECHNICIAN_PASSWORD: DEMO_PASSWORD_EXPECTED,
   SESSION_SECRET: `a random string of at least ${SESSION_SECRET_MIN_LENGTH} characters`,
   ADMIN_EMAILS: "a comma-separated list of email addresses",
   GOOGLE_CLIENT_ID: "a Google OAuth client ID ending in .apps.googleusercontent.com",
@@ -227,6 +228,7 @@ const envSchema = z.object({
   // Seed only (prisma/seed.ts); read through loadDemoPasswords, never placed in Config.
   DEMO_ADMIN_PASSWORD: z.string().refine(isDemoPassword).optional(),
   DEMO_CUSTOMER_PASSWORD: z.string().refine(isDemoPassword).optional(),
+  DEMO_TECHNICIAN_PASSWORD: z.string().refine(isDemoPassword).optional(),
 
   // Authentication (T05)
   SESSION_SECRET: z.string().min(SESSION_SECRET_MIN_LENGTH).optional(),
@@ -491,6 +493,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 export interface DemoPasswords {
   readonly admin: string;
   readonly customer: string;
+  /** The demo technician's (D-120). */
+  readonly technician: string;
 }
 
 /**
@@ -501,7 +505,9 @@ export interface DemoPasswords {
 export function loadDemoPasswords(env: NodeJS.ProcessEnv = process.env): DemoPasswords {
   const input = readKnownVariables(env);
   const problems: ConfigProblem[] = [];
-  const read = (variable: "DEMO_ADMIN_PASSWORD" | "DEMO_CUSTOMER_PASSWORD"): string => {
+  const read = (
+    variable: "DEMO_ADMIN_PASSWORD" | "DEMO_CUSTOMER_PASSWORD" | "DEMO_TECHNICIAN_PASSWORD",
+  ): string => {
     const value = input[variable];
     if (value === undefined) {
       problems.push({ variable, reason: "is required to seed the demo accounts" });
@@ -518,8 +524,9 @@ export function loadDemoPasswords(env: NodeJS.ProcessEnv = process.env): DemoPas
 
   const admin = read("DEMO_ADMIN_PASSWORD");
   const customer = read("DEMO_CUSTOMER_PASSWORD");
+  const technician = read("DEMO_TECHNICIAN_PASSWORD");
   if (problems.length > 0) {
     throw new ConfigError(problems);
   }
-  return { admin, customer };
+  return { admin, customer, technician };
 }

@@ -1,10 +1,13 @@
 import { expect, type Page } from "@playwright/test";
 
 import { expectHydrated, NAVIGATION_TIMEOUT } from "../tests/helpers/layout.js";
-import { credentials, DEMO_ADMIN_EMAIL } from "./env.js";
+import { credentials, DEMO_ADMIN_EMAIL, DEMO_TECHNICIAN_EMAIL } from "./env.js";
 
-/** The seeded demo accounts (D-09). `customer-b` is the second customer, for cross-customer checks. */
-export type DemoAccountKey = "admin" | "customer" | "customer-b";
+/**
+ * The seeded demo accounts (D-09). `customer-b` is the second customer, for cross-customer checks;
+ * `technician` is Jordan Lee, the demo technician (D-120).
+ */
+export type DemoAccountKey = "admin" | "customer" | "customer-b" | "technician";
 
 export function demoAccount(key: DemoAccountKey): {
   email: string;
@@ -29,6 +32,12 @@ export function demoAccount(key: DemoAccountKey): {
         email: "priya.shah@example.test",
         password: credentials.demoCustomerPassword,
         name: "Priya Shah",
+      };
+    case "technician":
+      return {
+        email: DEMO_TECHNICIAN_EMAIL,
+        password: credentials.demoTechnicianPassword,
+        name: "Jordan Lee",
       };
   }
 }

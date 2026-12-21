@@ -7,6 +7,8 @@ import {
   type RequestAddressDto,
   type SchedulingConflictDto,
   workOrderStatusLabel,
+  type WorkOrderUpdateDto,
+  WorkOrderUpdateKind,
 } from "@fixflow/shared";
 
 import type { Prisma } from "../../generated/prisma/client.js";
@@ -29,6 +31,37 @@ import { availableWorkOrderActions, type ConflictingJob } from "./work-orders.do
  */
 
 const TECHNICIAN_REF_SELECT = { id: true, name: true, calendarColor: true } as const;
+
+/** What every reader of a job's technician notes selects (D-120): newest first, with the author's name. */
+export const WORK_ORDER_UPDATES_SELECT = {
+  orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  select: {
+    id: true,
+    kind: true,
+    message: true,
+    createdAt: true,
+    author: { select: { name: true } },
+  },
+} as const satisfies Prisma.WorkOrder$updatesArgs;
+
+export type WorkOrderUpdateRow = Prisma.WorkOrderUpdateGetPayload<{
+  select: (typeof WORK_ORDER_UPDATES_SELECT)["select"];
+}>;
+
+/** A technician's note, for the business and the technician. Never in a customer-facing shape. */
+export function toWorkOrderUpdateDto(row: WorkOrderUpdateRow): WorkOrderUpdateDto {
+  return {
+    id: row.id,
+    kind: row.kind,
+    message: row.message,
+    author: { name: row.author.name },
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export function countIssues(rows: readonly { kind: WorkOrderUpdateKind }[]): number {
+  return rows.filter((row) => row.kind === WorkOrderUpdateKind.ISSUE).length;
+}
 
 /** What the list reads of a work order. */
 export const ADMIN_LIST_SELECT = {
@@ -142,9 +175,16 @@ export const ADMIN_DETAIL_SELECT = {
   updatedAt: true,
   createdBy: { select: { name: true } },
   technician: {
-    select: { ...TECHNICIAN_REF_SELECT, phone: true, email: true, isActive: true },
+    select: {
+      ...TECHNICIAN_REF_SELECT,
+      phone: true,
+      email: true,
+      isActive: true,
+      user: { select: { isActive: true } },
+    },
   },
   customer: { select: { id: true, phone: true, user: { select: { name: true, email: true } } } },
+  updates: WORK_ORDER_UPDATES_SELECT,
   request: { select: { id: true, reference: true } },
   // The invoice that is not void: at most one (a partial unique index), so the job's link is this row.
   invoices: { where: { status: { not: "VOID" } }, select: JOB_INVOICE_SELECT, take: 1 },
@@ -214,6 +254,7 @@ export function toAdminWorkOrderDto(
             phone: technician.phone,
             email: technician.email,
             isActive: technician.isActive,
+            canSignIn: technician.user?.isActive === true,
           },
     customer: {
       id: customer.id,
@@ -245,6 +286,8 @@ export function toAdminWorkOrderDto(
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     timeline,
+    updates: row.updates.map(toWorkOrderUpdateDto),
+    issueCount: countIssues(row.updates),
     availableActions: availableWorkOrderActions(row.status, {
       hasLiveInvoice: liveInvoice !== undefined,
     }),

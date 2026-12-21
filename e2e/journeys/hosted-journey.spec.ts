@@ -36,6 +36,12 @@ import {
   sendThroughDialog,
   toast,
 } from "../tests/helpers/quotations.js";
+import {
+  completeJob,
+  openTechnicianJob,
+  startJob,
+  technicianPage,
+} from "../tests/helpers/technician.js";
 
 /**
  * The primary journey of spec §18.3 for a **hosted** site (T26, acceptance criterion 2), run with
@@ -44,7 +50,8 @@ import {
  * It is the T25 main journey (`main-journey.spec.ts`) with one difference: it never touches a database.
  * A hosted site has none that a test may read, so every step's outcome is checked on the screens a person
  * sees (the status badges, the references, the totals, the PDF), and the only things it needs from the
- * deployment are the seeded demo accounts and the seeded technician Jordan Lee. It leaves one finished
+ * deployment are the seeded demo accounts, the demo technician Jordan Lee among them (D-120), who
+ * starts and completes the job. It leaves one finished
  * request, quotation, job, invoice and two payments behind: reset the demo afterwards (`db:reset-demo`).
  *
  * It also runs in the local Chromium suite, so the hosted path stays covered. The demo customer is shared
@@ -218,27 +225,17 @@ test(
     await expect(jobBadge(admin)).toHaveAttribute("data-status", "SCHEDULED", { timeout: 20_000 });
     await expect(card(admin, "Appointment")).toContainText(TECHNICIAN);
 
-    // ---- 7. Marks it in progress, then completed ----------------------------------------------------
-    const startJob = admin.getByRole("button", { name: "Start job", exact: true });
-    await expectHydrated(startJob);
-    await startJob.click();
-    const start = admin.getByRole("alertdialog", { name: `Start ${jobReference}?` });
-    // The visit is booked for a later day, and the dialog says so before anything happens.
-    await expect(start.getByRole("note")).toContainText("later than now");
-    await start.getByRole("button", { name: "Start job" }).click();
-    await expect(jobBadge(admin)).toHaveAttribute("data-status", "IN_PROGRESS", {
-      timeout: 20_000,
-    });
+    // The admin cannot start or complete the job: that is the technician's (D-120).
+    await expect(admin.getByRole("button", { name: "Start job", exact: true })).toHaveCount(0);
 
-    const complete = admin.getByRole("button", { name: "Complete job", exact: true });
-    await expectHydrated(complete);
-    await complete.click();
-    const completion = admin.getByRole("alertdialog", { name: `Complete ${jobReference}?` });
-    await completion.getByLabel(/Completion summary for the customer/).fill(COMPLETION_SUMMARY);
-    await completion.getByRole("button", { name: "Complete job" }).click();
-    await expect(toast(admin, `${jobReference} is complete`)).toBeVisible({
-      timeout: NAVIGATION_TIMEOUT,
-    });
+    // ---- 7. The demo technician signs in, starts it and completes it -----------------------------
+    const field = await technicianPage(browser, demoAccount("technician"), 390);
+    const tech = field.page;
+    await openTechnicianJob(tech, { jobId, jobReference }, { expectButton: "Start job" });
+    await startJob(tech, jobReference);
+    await completeJob(tech, jobReference, COMPLETION_SUMMARY);
+    await field.close();
+    await admin.reload();
     await expect(jobBadge(admin)).toHaveAttribute("data-status", "COMPLETED", { timeout: 20_000 });
 
     // ---- 8. Creates the invoice from the job and issues it ----------------------------------------

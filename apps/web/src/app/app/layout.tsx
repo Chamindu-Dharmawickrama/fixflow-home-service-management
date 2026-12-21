@@ -1,4 +1,4 @@
-import { Role } from "@fixflow/shared";
+import { Role, ROLE_LABELS } from "@fixflow/shared";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -15,6 +15,7 @@ import { SessionKeepAlive } from "@/features/auth/components/session-keep-alive"
 import { UserMenu } from "@/features/auth/components/user-menu";
 import { DemoBanner } from "@/features/marketing/components/demo-banner";
 import { NotificationBell } from "@/features/notifications/components/notification-bell";
+import { TechnicianShell } from "@/features/technician/components/technician-shell";
 import { isServiceProblem } from "@/lib/api/errors";
 import { currentPath } from "@/lib/auth/current-path";
 import { loginUrl, roleHomePath } from "@/lib/auth/paths";
@@ -72,10 +73,33 @@ async function AdminGate({ children }: { children: ReactNode }) {
     <UserMenu
       name={user.name}
       avatarUrl={user.avatarUrl}
-      roleLabel={user.role === Role.BUSINESS_ADMIN ? "Business admin" : "Customer"}
+      roleLabel={ROLE_LABELS[user.role]}
       accountHref={user.role === Role.BUSINESS_ADMIN ? "/app/account" : undefined}
     />
   );
+
+  if (user.role === Role.TECHNICIAN) {
+    // A technician who reached an admin URL: their own area's frame, and the way to their jobs.
+    return (
+      <TechnicianShell
+        homeHref={roleHomePath(user.role)}
+        notifications={<NotificationBell />}
+        userMenu={userMenu}
+        banner={banner}
+      >
+        <PermissionDenied
+          headingLevel="h1"
+          title="This area is for the business team"
+          message="Your account is a technician account, so it can't open the business dashboard. The jobs the business gives you are in your own area."
+          action={
+            <Link href={roleHomePath(user.role)} className={buttonVariants({ variant: "primary" })}>
+              Go to my jobs
+            </Link>
+          }
+        />
+      </TechnicianShell>
+    );
+  }
 
   if (user.role !== Role.BUSINESS_ADMIN) {
     // A customer who reached an admin URL: no admin navigation, a clear way back to their own area.

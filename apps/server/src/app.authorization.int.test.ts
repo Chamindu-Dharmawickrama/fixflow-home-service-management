@@ -3,7 +3,12 @@ import type { Express } from "express";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { RateLimitName } from "./lib/rate-limit/index.js";
-import { createLocalAdmin, createLocalCustomer, signInAs } from "./test/auth-helpers.js";
+import {
+  createLocalAdmin,
+  createLocalCustomer,
+  createLocalTechnician,
+  signInAs,
+} from "./test/auth-helpers.js";
 import { buildTestApp } from "./test/build-test-app.js";
 import { disconnectTestPrisma, getTestPrisma, resetDatabase } from "./test/db.js";
 import { createBusinessSettings } from "./test/fixtures.js";
@@ -27,7 +32,7 @@ import { listRegisteredRoutes } from "./test/route-inventory.js";
  * that limit tight and sending the same request twice.
  */
 
-type Access = "public" | "signed-in" | "customer" | "admin";
+type Access = "public" | "signed-in" | "customer" | "admin" | "technician";
 
 interface MatrixEntry {
   access: Access;
@@ -38,6 +43,11 @@ interface MatrixEntry {
   limit?: RateLimitName;
   /** A body for the burst check, when the limit is counted after validation (keyed by the body). */
   limitBody?: object;
+  /**
+   * A `signed-in` route that serves customers and admins only: a technician gets `403` (D-120).
+   * Their jobs are read through the technician area instead.
+   */
+  technician?: "forbidden";
 }
 
 const MATRIX: Record<string, MatrixEntry> = {
@@ -61,11 +71,15 @@ const MATRIX: Record<string, MatrixEntry> = {
   "GET /api/v1/notifications/me": { access: "signed-in", limit: "notificationsRead" },
   "POST /api/v1/notifications/me/read-all": { access: "signed-in", limit: "notificationsWrite" },
   "PATCH /api/v1/notifications/:id/read": { access: "signed-in", limit: "notificationsWrite" },
-  "GET /api/v1/requests/:id": { access: "signed-in" },
-  "GET /api/v1/quotations/:id": { access: "signed-in" },
-  "GET /api/v1/work-orders/:id": { access: "signed-in" },
-  "GET /api/v1/invoices/:id": { access: "signed-in" },
-  "GET /api/v1/invoices/:id/pdf": { access: "signed-in", limit: "invoicePdf" },
+  "GET /api/v1/requests/:id": { access: "signed-in", technician: "forbidden" },
+  "GET /api/v1/quotations/:id": { access: "signed-in", technician: "forbidden" },
+  "GET /api/v1/work-orders/:id": { access: "signed-in", technician: "forbidden" },
+  "GET /api/v1/invoices/:id": { access: "signed-in", technician: "forbidden" },
+  "GET /api/v1/invoices/:id/pdf": {
+    access: "signed-in",
+    limit: "invoicePdf",
+    technician: "forbidden",
+  },
 
   // ---- Customers only ------------------------------------------------------------------------
   "GET /api/v1/customers/me": { access: "customer" },
@@ -111,6 +125,19 @@ const MATRIX: Record<string, MatrixEntry> = {
   "PATCH /api/v1/admin/technicians/:id": { access: "admin", limit: "adminWrite" },
   "POST /api/v1/admin/technicians/:id/deactivate": { access: "admin", limit: "adminWrite" },
   "POST /api/v1/admin/technicians/:id/activate": { access: "admin", limit: "adminWrite" },
+  "POST /api/v1/admin/technicians/:id/access": { access: "admin", limit: "adminWrite" },
+  "POST /api/v1/admin/technicians/:id/access/password": { access: "admin", limit: "adminWrite" },
+  "POST /api/v1/admin/technicians/:id/access/disable": { access: "admin", limit: "adminWrite" },
+  "POST /api/v1/admin/technicians/:id/access/enable": { access: "admin", limit: "adminWrite" },
+  // The technician area (D-120): a technician linked to a technician record, nobody else.
+  "GET /api/v1/technician/profile": { access: "technician" },
+  "GET /api/v1/technician/jobs": { access: "technician" },
+  "GET /api/v1/technician/jobs/:id": { access: "technician" },
+  "POST /api/v1/technician/jobs/:id/transitions": {
+    access: "technician",
+    limit: "technicianWrite",
+  },
+  "POST /api/v1/technician/jobs/:id/updates": { access: "technician", limit: "technicianWrite" },
   "GET /api/v1/admin/dashboard/summary": { access: "admin" },
   "GET /api/v1/admin/exports/requests.csv": { access: "admin", limit: "adminExport" },
   "GET /api/v1/admin/exports/jobs.csv": { access: "admin", limit: "adminExport" },
@@ -176,6 +203,7 @@ let app: Express;
 let registered: string[];
 let customerCookie: string;
 let adminCookie: string;
+let technicianCookie: string;
 
 beforeAll(async () => {
   await resetDatabase(prisma);
@@ -189,6 +217,8 @@ beforeAll(async () => {
   await createLocalAdmin(prisma);
   customerCookie = await signInAs(app, customer.user.email);
   adminCookie = await signInAs(app, "admin@demo.fixflow.test");
+  await createLocalTechnician(prisma, "matrix.technician@example.test", { name: "Matrix Tech" });
+  technicianCookie = await signInAs(app, "matrix.technician@example.test");
 });
 
 afterAll(async () => {
@@ -250,7 +280,7 @@ const SIGNED_IN_PROBES = ENTRIES.filter(([, entry]) => entry.access !== "public"
 describe("as a customer", () => {
   it.each(SIGNED_IN_PROBES)("%s", async (key, entry) => {
     const response = await call(app, key, { cookie: customerCookie });
-    if (entry.access === "admin") {
+    if (entry.access === "admin" || entry.access === "technician") {
       expect(response.status, key).toBe(403);
       expect(errorCodeOf(response.body)).toBe(ErrorCode.FORBIDDEN);
     } else {
@@ -265,7 +295,26 @@ describe("as a customer", () => {
 describe("as an admin", () => {
   it.each(SIGNED_IN_PROBES)("%s", async (key, entry) => {
     const response = await call(app, key, { cookie: adminCookie });
-    if (entry.access === "customer") {
+    if (entry.access === "customer" || entry.access === "technician") {
+      expect(response.status, key).toBe(403);
+      expect(errorCodeOf(response.body)).toBe(ErrorCode.FORBIDDEN);
+    } else {
+      expect([401, 403], `${key} answered ${String(response.status)}`).not.toContain(
+        response.status,
+      );
+      expect(response.status, key).toBeLessThan(500);
+    }
+  });
+});
+
+describe("as a technician (D-120)", () => {
+  it.each(SIGNED_IN_PROBES)("%s", async (key, entry) => {
+    const response = await call(app, key, { cookie: technicianCookie });
+    if (
+      entry.access === "customer" ||
+      entry.access === "admin" ||
+      entry.technician === "forbidden"
+    ) {
       expect(response.status, key).toBe(403);
       expect(errorCodeOf(response.body)).toBe(ErrorCode.FORBIDDEN);
     } else {
@@ -302,7 +351,9 @@ describe("rate limits on the abuse-prone routes", () => {
         ? undefined
         : entry.access === "admin"
           ? adminCookie
-          : customerCookie;
+          : entry.access === "technician"
+            ? technicianCookie
+            : customerCookie;
     const body = BODIES[key] ?? entry.limitBody;
     const options = {
       ...(cookie !== undefined && { cookie }),

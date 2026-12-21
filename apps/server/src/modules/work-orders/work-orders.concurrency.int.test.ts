@@ -2,6 +2,7 @@ import { type AdminWorkOrderDto, ErrorCode } from "@fixflow/shared";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { disconnectTestPrisma, getTestPrisma, resetDatabase } from "../../test/db.js";
+import { createTechnician } from "../../test/fixtures.js";
 import { bodyOf } from "../../test/http.js";
 import { dataOf } from "../../test/quotation-world.js";
 import {
@@ -301,8 +302,11 @@ describe("a schedule racing a technician's deactivation", () => {
     const outcomes = new Set<string>();
 
     for (const day of DAYS.slice(0, 4)) {
-      const technician = await prisma.technician.create({
-        data: { name: `Race ${day}`, calendarColor: "teal", isActive: true },
+      // With sign-in, so only the deactivation can stop the booking (D-120).
+      const technician = await createTechnician(prisma, {
+        name: `Race ${day}`,
+        calendarColor: "teal",
+        isActive: true,
       });
       const [job] = await jobs(w, 1);
       if (job === undefined) throw new Error("no job");

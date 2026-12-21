@@ -30,6 +30,8 @@ const ACTIVE: AdminTechnicianDto = {
   notes: null,
   calendarColor: "blue",
   isActive: true,
+  signIn: "NONE",
+  access: null,
   upcomingJobCount: 3,
   nextJob: null,
   availableActions: ["EDIT", "DEACTIVATE"],

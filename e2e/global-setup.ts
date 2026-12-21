@@ -47,6 +47,7 @@ export default async function globalSetup(): Promise<void> {
   const { created, seed } = await prepareE2eDatabase({
     admin: credentials.demoAdminPassword,
     customer: credentials.demoCustomerPassword,
+    technician: credentials.demoTechnicianPassword,
   });
   console.info(
     `E2E database ready (${created ? "created" : "reset"}): ${seed.users.created} demo accounts, ${seed.services.created} services.`,

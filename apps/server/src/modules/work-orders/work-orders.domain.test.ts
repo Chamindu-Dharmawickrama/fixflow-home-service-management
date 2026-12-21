@@ -11,12 +11,16 @@ import { isAppError } from "../../lib/errors.js";
 import { buildActivitySummaries } from "../activity/activity.domain.js";
 import { MAX_PUBLIC_SUMMARY_LENGTH, MAX_SUMMARY_LENGTH } from "../activity/activity.service.js";
 import {
+  adminJobNotification,
   assertWorkOrderAction,
+  availableTechnicianJobActions,
   availableWorkOrderActions,
   buildScopeDescription,
+  canAddUpdate,
   canPerformWorkOrderAction,
   conversionTexts,
   invalidWorkOrderAction,
+  isTechnicianAction,
   overlaps,
   SCHEDULE_END_AFTER_START_MESSAGE,
   SCHEDULE_IN_THE_PAST_MESSAGE,
@@ -29,8 +33,13 @@ import {
   staleWorkOrderError,
   startsBeforeSchedule,
   technicianInactiveError,
+  technicianNoAccessError,
+  technicianNotification,
+  technicianOnlyActionError,
   transitionNotification,
   transitionTexts,
+  updateNotAllowedError,
+  updateTexts,
   validateSchedule,
   WORK_ORDER_ACTION_TARGET,
   WORK_ORDER_TRANSITIONS,
@@ -209,11 +218,12 @@ describe("availableWorkOrderActions (D-43)", () => {
   it.each([
     [S.PENDING_SCHEDULING, [A.SCHEDULE, A.CANCEL]],
     [S.NEEDS_RESCHEDULING, [A.SCHEDULE, A.CANCEL]],
-    [S.SCHEDULED, [A.RESCHEDULE, A.START, A.MARK_NEEDS_RESCHEDULING, A.CANCEL]],
-    [S.IN_PROGRESS, [A.COMPLETE, A.MARK_NEEDS_RESCHEDULING]],
+    // Starting and completing are the technician's (D-120), so the admin never has them.
+    [S.SCHEDULED, [A.RESCHEDULE, A.MARK_NEEDS_RESCHEDULING, A.CANCEL]],
+    [S.IN_PROGRESS, [A.MARK_NEEDS_RESCHEDULING]],
     [S.COMPLETED, []],
     [S.CANCELLED, []],
-  ])("lists, for %s, the actions in order of likelihood", (status, expected) => {
+  ])("lists, for %s, the admin's actions in order of likelihood", (status, expected) => {
     expect(availableWorkOrderActions(status)).toEqual(expected);
   });
 
@@ -226,11 +236,11 @@ describe("availableWorkOrderActions (D-43)", () => {
     expect(scheduleActionFor(S.CANCELLED)).toBeUndefined();
   });
 
-  it("agrees with canPerformWorkOrderAction for every status and action", () => {
+  it("agrees with canPerformWorkOrderAction for every status and admin action", () => {
     for (const status of Object.values(S)) {
       for (const action of STATUS_ACTIONS) {
         expect(availableWorkOrderActions(status).includes(action)).toBe(
-          canPerformWorkOrderAction(status, action),
+          !isTechnicianAction(action) && canPerformWorkOrderAction(status, action),
         );
       }
     }
@@ -571,7 +581,10 @@ describe("every status against every action (D-24, the whole table)", () => {
 
   it.each(pairs)("$action from $status is allowed: $allowed", ({ status, action, allowed }) => {
     expect(canPerformWorkOrderAction(status, action)).toBe(allowed);
-    expect(availableWorkOrderActions(status).includes(action)).toBe(allowed);
+    // The admin is offered every allowed action but the technician's two (D-120).
+    expect(availableWorkOrderActions(status).includes(action)).toBe(
+      allowed && !isTechnicianAction(action),
+    );
     if (allowed) {
       expect(() => assertWorkOrderAction(status, action)).not.toThrow();
     } else {
@@ -752,5 +765,130 @@ describe("transitionNotification", () => {
       expect(note.title.length).toBeLessThanOrEqual(120);
       expect(note.message.length).toBeLessThanOrEqual(300);
     }
+  });
+});
+
+describe("the technician's side (D-120)", () => {
+  it("names starting and completing as the technician's, and nothing else", () => {
+    expect(STATUS_ACTIONS.filter(isTechnicianAction)).toEqual([A.START, A.COMPLETE]);
+  });
+
+  it.each([
+    [S.PENDING_SCHEDULING, []],
+    [S.SCHEDULED, ["START", "REPORT_ISSUE"]],
+    [S.IN_PROGRESS, ["ADD_PROGRESS", "REPORT_ISSUE", "COMPLETE"]],
+    [S.COMPLETED, []],
+    [S.CANCELLED, []],
+    [S.NEEDS_RESCHEDULING, []],
+  ])("offers the technician, for %s, %j", (status, expected) => {
+    expect(availableTechnicianJobActions(status)).toEqual(expected);
+  });
+
+  it("takes progress only on a job under way, and issues on a booked one too", () => {
+    expect(canAddUpdate(S.IN_PROGRESS, "PROGRESS")).toBe(true);
+    expect(canAddUpdate(S.SCHEDULED, "PROGRESS")).toBe(false);
+    expect(canAddUpdate(S.SCHEDULED, "ISSUE")).toBe(true);
+    expect(canAddUpdate(S.IN_PROGRESS, "ISSUE")).toBe(true);
+    for (const status of [S.COMPLETED, S.CANCELLED, S.NEEDS_RESCHEDULING, S.PENDING_SCHEDULING]) {
+      expect(canAddUpdate(status, "PROGRESS"), status).toBe(false);
+      expect(canAddUpdate(status, "ISSUE"), status).toBe(false);
+    }
+  });
+
+  it("refuses a note that does not fit with a 409 that says why", () => {
+    const early = updateNotAllowedError(S.SCHEDULED, "PROGRESS");
+    expect(early.status).toBe(409);
+    expect(early.code).toBe(ErrorCode.INVALID_STATE_TRANSITION);
+    expect(early.message).toBe("Start the job before adding progress updates.");
+    expect(updateNotAllowedError(S.COMPLETED, "ISSUE").message).toBe(
+      "A job that is completed takes no more issue reports.",
+    );
+  });
+
+  it("refuses an admin's start or completion with 403 TECHNICIAN_ONLY_ACTION", () => {
+    const error = technicianOnlyActionError();
+    expect(error.status).toBe(403);
+    expect(error.code).toBe(ErrorCode.TECHNICIAN_ONLY_ACTION);
+  });
+
+  it("refuses a technician who cannot sign in with 422 on the technician field", () => {
+    const error = technicianNoAccessError("Sam Ortiz");
+    expect(error.status).toBe(422);
+    expect(error.code).toBe(ErrorCode.TECHNICIAN_NO_ACCESS);
+    expect(error.fieldErrors?.technicianId).toMatch(/^Sam Ortiz cannot sign in/);
+  });
+
+  it("writes a staff-only history line without the note itself", () => {
+    expect(updateTexts({ kind: "ISSUE", reference: "JOB-2026-00042" })).toEqual({
+      staff: "reported an issue on job JOB-2026-00042",
+    });
+    expect(updateTexts({ kind: "PROGRESS", reference: "JOB-2026-00042" })).toEqual({
+      staff: "added a progress update to job JOB-2026-00042",
+    });
+  });
+
+  it("tells the technician which job, what and when, within the notification limits", () => {
+    const start = new Date("2026-03-03T15:00:00.000Z");
+    const end = new Date("2026-03-03T17:00:00.000Z");
+    for (const event of [
+      "assigned",
+      "rescheduled",
+      "unassigned",
+      "needs-rescheduling",
+      "cancelled",
+    ] as const) {
+      const texts = technicianNotification({
+        event,
+        reference: "JOB-2026-00042",
+        serviceName: "AC Repair ".repeat(40),
+        city: "Harbor City",
+        start,
+        end,
+        timeZone: NEW_YORK,
+      });
+      expect(texts.title, event).toContain("JOB-2026-00042");
+      expect(texts.title.length, event).toBeLessThanOrEqual(120);
+      expect(texts.message.length, event).toBeLessThanOrEqual(300);
+    }
+    expect(
+      technicianNotification({
+        event: "assigned",
+        reference: "JOB-2026-00042",
+        serviceName: "AC Repair",
+        city: "Harbor City",
+        start,
+        end,
+        timeZone: NEW_YORK,
+      }),
+    ).toEqual({
+      title: "New job JOB-2026-00042",
+      message: expect.stringMatching(
+        /^You have a AC Repair visit in Harbor City on .*3/,
+      ) as unknown,
+    });
+  });
+
+  it("tells the admins about a finished job and an issue, with the technician's words", () => {
+    expect(
+      adminJobNotification({
+        event: "completed",
+        reference: "JOB-2026-00042",
+        serviceName: "AC Repair",
+        technicianName: "Jordan Lee",
+      }),
+    ).toEqual({
+      title: "JOB-2026-00042 was completed",
+      message: "Jordan Lee completed the AC Repair job. It is ready to invoice.",
+    });
+    const issue = adminJobNotification({
+      event: "issue",
+      reference: "JOB-2026-00042",
+      serviceName: "AC Repair",
+      technicianName: "Jordan Lee",
+      message: "The part is the wrong size. ".repeat(30),
+    });
+    expect(issue.title).toBe("Issue reported on JOB-2026-00042");
+    expect(issue.message.startsWith("Jordan Lee: The part is the wrong size.")).toBe(true);
+    expect(issue.message.length).toBeLessThanOrEqual(300);
   });
 });

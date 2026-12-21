@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   canActAsAdmin,
   canActAsCustomer,
+  canActAsTechnician,
   decideGoogleLink,
   emailKeyPart,
   isAdminEmail,
@@ -63,16 +64,28 @@ describe("canActAsCustomer", () => {
     expect(canActAsCustomer({ role: Role.CUSTOMER, customerId: "c1" })).toBe(true);
     expect(canActAsCustomer({ role: Role.CUSTOMER })).toBe(false);
     expect(canActAsCustomer({ role: Role.BUSINESS_ADMIN, customerId: "c1" })).toBe(false);
+    expect(canActAsCustomer({ role: Role.TECHNICIAN, customerId: "c1" })).toBe(false);
+  });
+});
+
+describe("canActAsTechnician (D-120)", () => {
+  it("needs the technician role and a technician record", () => {
+    expect(canActAsTechnician({ role: Role.TECHNICIAN, technicianId: "t1" })).toBe(true);
+    expect(canActAsTechnician({ role: Role.TECHNICIAN })).toBe(false);
+    expect(canActAsTechnician({ role: Role.BUSINESS_ADMIN, technicianId: "t1" })).toBe(false);
+    expect(canActAsTechnician({ role: Role.CUSTOMER, technicianId: "t1" })).toBe(false);
   });
 });
 
 describe("isDemoAccountEmail (D-09)", () => {
-  it.each(["admin@demo.fixflow.test", "ALEX.MORGAN@example.test", "priya.shah@example.test"])(
-    "recognises %s",
-    (email) => {
-      expect(isDemoAccountEmail(email)).toBe(true);
-    },
-  );
+  it.each([
+    "admin@demo.fixflow.test",
+    "ALEX.MORGAN@example.test",
+    "priya.shah@example.test",
+    "jordan.lee@coolbreeze.test",
+  ])("recognises %s", (email) => {
+    expect(isDemoAccountEmail(email)).toBe(true);
+  });
 
   it("does not recognise anyone else", () => {
     expect(isDemoAccountEmail("visitor@example.test")).toBe(false);

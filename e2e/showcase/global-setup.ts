@@ -31,6 +31,7 @@ export default async function globalSetup(): Promise<void> {
       passwords: {
         admin: credentials.demoAdminPassword,
         customer: credentials.demoCustomerPassword,
+        technician: credentials.demoTechnicianPassword,
       },
     });
     console.info(

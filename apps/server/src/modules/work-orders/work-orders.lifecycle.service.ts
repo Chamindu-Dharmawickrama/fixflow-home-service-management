@@ -2,23 +2,30 @@ import {
   ActivityEntityType,
   type AdminWorkOrderDto,
   NotificationType,
+  Role,
   WorkOrderAction,
+  WorkOrderStatus,
 } from "@fixflow/shared";
 
 import type { AppDeps } from "../../deps.js";
 import type { Prisma } from "../../generated/prisma/client.js";
-import { notFound } from "../../lib/errors.js";
+import { forbidden, notFound } from "../../lib/errors.js";
 import { runInTransaction } from "../../lib/transaction.js";
 import { buildActivitySummaries } from "../activity/activity.domain.js";
 import type { ActivityMetadata } from "../activity/activity.metadata.js";
 import { recordActivity } from "../activity/activity.service.js";
+import { canActAsTechnician } from "../auth/auth.domain.js";
 import type { AuthContext } from "../auth/auth.types.js";
 import { absoluteAppUrl } from "../email/email.domain.js";
 import { emailJob } from "../email/email.jobs.js";
-import { notify } from "../notifications/notifications.service.js";
+import { notify, notifyAdmins } from "../notifications/notifications.service.js";
 import { loadBusiness } from "../requests/requests.service.js";
 import {
+  adminJobNotification,
+  isTechnicianAction,
   startsBeforeSchedule,
+  technicianNotification,
+  technicianOnlyActionError,
   TRANSITION_EVENT_ACTIONS,
   transitionNotification,
   transitionTexts,
@@ -49,10 +56,14 @@ export interface TransitionResult {
 }
 
 /**
- * Applies one of the four lifecycle actions (`POST /admin/work-orders/:id/transitions`). One
- * transaction holds the conditional status update, the history and, where the customer is told, the
- * notification; the email is queued in it and sent only after the commit (BR-22), so a failed email
- * never undoes the change.
+ * Applies one of the four lifecycle actions. One transaction holds the conditional status update,
+ * the history and, where the customer is told, the notification; the email is queued in it and sent
+ * only after the commit (BR-22), so a failed email never undoes the change.
+ *
+ * **Who may act is decided here, whatever the route (D-120).** Starting and completing belong to
+ * the technician assigned to the job: anyone else gets `403 TECHNICIAN_ONLY_ACTION`, and a
+ * technician asking about a job that is not theirs gets `404` (it is not theirs to know about).
+ * Saying a job needs a new time and cancelling it are the admin's.
  *
  * - The job's row is locked first, so two admins acting on one job take turns and what is recorded
  *   about the appointment it had is the appointment it really had.
@@ -73,8 +84,29 @@ export async function transitionWorkOrderStatus(
   id: string,
   input: TransitionWorkOrderInput,
 ): Promise<TransitionResult> {
+  const { startedBeforeSchedule } = await applyWorkOrderTransition(deps, auth, id, input);
+  return { workOrder: await getAdminWorkOrder(deps, id), startedBeforeSchedule };
+}
+
+/**
+ * The transition itself, for both sides: the admin's endpoint answers with the admin's view of the
+ * job and the technician's with theirs, so this returns only what the change found out.
+ */
+export async function applyWorkOrderTransition(
+  deps: LifecycleDeps,
+  auth: AuthContext,
+  id: string,
+  input: TransitionWorkOrderInput,
+): Promise<{ startedBeforeSchedule: boolean }> {
   const { prisma, clock, config, emailDispatcher } = deps;
   const { action } = input;
+  const byTechnician = isTechnicianAction(action);
+  if (byTechnician && !canActAsTechnician(auth)) {
+    throw technicianOnlyActionError();
+  }
+  if (!byTechnician && auth.role !== Role.BUSINESS_ADMIN) {
+    throw forbidden();
+  }
 
   const { result, afterCommit } = await runInTransaction(prisma, async (tx, after) => {
     if (!(await lockWorkOrder(tx, id))) {
@@ -87,12 +119,18 @@ export async function transitionWorkOrderStatus(
         requestId: true,
         customerId: true,
         serviceNameSnapshot: true,
+        addressCity: true,
         scheduledStart: true,
         scheduledEnd: true,
         technicianId: true,
+        technician: { select: { userId: true } },
         customer: { select: { user: { select: { id: true, name: true, email: true } } } },
       },
     });
+    // A technician acts on their own jobs only; any other job is one they cannot see (D-120).
+    if (byTechnician && job.technicianId !== auth.technicianId) {
+      throw notFound();
+    }
     const now = clock.now();
     const business = await loadBusiness(tx);
     const actor = await tx.user.findUniqueOrThrow({
@@ -218,12 +256,49 @@ export async function transitionWorkOrderStatus(
       }
     }
 
+    // The other side of the team is told (D-120). The admins learn that a job is finished, so it can
+    // be invoiced; the technician learns that a booked job left their day.
+    if (action === WorkOrderAction.COMPLETE) {
+      await notifyAdmins(tx, {
+        type: NotificationType.JOB_COMPLETED,
+        ...adminJobNotification({
+          event: "completed",
+          reference: job.reference,
+          serviceName: job.serviceNameSnapshot,
+          technicianName: actor.name,
+        }),
+        linkPath: `/app/jobs/${id}`,
+        entity: { type: ActivityEntityType.WORK_ORDER, id },
+      });
+    }
+    const wasBooked = from === WorkOrderStatus.SCHEDULED || from === WorkOrderStatus.IN_PROGRESS;
+    const technicianUserId = job.technician?.userId ?? null;
+    if (
+      wasBooked &&
+      technicianUserId !== null &&
+      (action === WorkOrderAction.CANCEL || action === WorkOrderAction.MARK_NEEDS_RESCHEDULING)
+    ) {
+      const cancelled = action === WorkOrderAction.CANCEL;
+      await notify(tx, {
+        recipientUserId: technicianUserId,
+        type: cancelled ? NotificationType.JOB_CANCELLED : NotificationType.JOB_NEEDS_RESCHEDULING,
+        ...technicianNotification({
+          event: cancelled ? "cancelled" : "needs-rescheduling",
+          reference: job.reference,
+          serviceName: job.serviceNameSnapshot,
+          city: job.addressCity,
+          start: previous?.start ?? null,
+          end: previous?.end ?? null,
+          timeZone: business.timeZone,
+        }),
+        linkPath: `/technician/jobs/${id}`,
+        entity: { type: ActivityEntityType.WORK_ORDER, id },
+      });
+    }
+
     return { startedBeforeSchedule: early };
   });
 
   emailDispatcher.dispatchAfterCommit(afterCommit);
-  return {
-    workOrder: await getAdminWorkOrder(deps, id),
-    startedBeforeSchedule: result.startedBeforeSchedule,
-  };
+  return { startedBeforeSchedule: result.startedBeforeSchedule };
 }

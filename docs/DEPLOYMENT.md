@@ -61,7 +61,7 @@ Secrets are marked **yes**. "Where" is the provider setting that holds the value
 | `SMTP_USER` | `<smtp-user>` | **yes** (treat as one) | Goes with `SMTP_PASSWORD`. |
 | `SMTP_PASSWORD` | `<smtp-password or API key>` | **yes** | Rotating it: section 11.6. |
 
-The seed's `DEMO_ADMIN_PASSWORD` and `DEMO_CUSTOMER_PASSWORD` are **not** set on Render: the API never reads them, and Render's free plan has no shell. The seed runs from a developer machine (section 6).
+The seed's `DEMO_ADMIN_PASSWORD`, `DEMO_CUSTOMER_PASSWORD` and `DEMO_TECHNICIAN_PASSWORD` are **not** set on Render: the API never reads them, and Render's free plan has no shell. The seed runs from a developer machine (section 6).
 
 ### 3.2 Vercel — project `fixflow-preview` (root directory `apps/web`)
 
@@ -74,6 +74,7 @@ Set these for the **Production** environment (and Preview, if branch deployments
 | `NEXT_PUBLIC_DEMO_MODE` | `true` | no | Shows the demo panel on the sign-in page and the portfolio banner, and asks search engines not to index the site. |
 | `NEXT_PUBLIC_DEMO_ADMIN_PASSWORD` | `<demo-admin-password>` | no, **published on purpose** | Must equal the password the seed used. Choose values that are not the ones in `.env.example`. |
 | `NEXT_PUBLIC_DEMO_CUSTOMER_PASSWORD` | `<demo-customer-password>` | no, **published on purpose** | Same. |
+| `NEXT_PUBLIC_DEMO_TECHNICIAN_PASSWORD` | `<demo-technician-password>` | no, **published on purpose** | Same, for the demo technician. |
 | `SITE_URL` | `https://<web>.vercel.app` | no | Optional: canonical links and the sitemap fall back to `VERCEL_PROJECT_PRODUCTION_URL`. The variable is named `SITE_URL` (not `NEXT_PUBLIC_SITE_URL`). |
 | `PUBLIC_REVALIDATE_SECONDS` | `60` | no | Optional; how long the public pages hold what they read from the API. |
 
@@ -82,7 +83,7 @@ Set these for the **Production** environment (and Preview, if branch deployments
 | Variable | Notes |
 |---|---|
 | `DATABASE_URL`, `DIRECT_DATABASE_URL` | The Neon `preview` strings. Set them in the shell for one command; never in a committed file. |
-| `DEMO_ADMIN_PASSWORD`, `DEMO_CUSTOMER_PASSWORD` | The same two passwords as in Vercel. |
+| `DEMO_ADMIN_PASSWORD`, `DEMO_CUSTOMER_PASSWORD`, `DEMO_TECHNICIAN_PASSWORD` | The same three passwords as in Vercel. |
 
 ## 4. First-time setup
 
@@ -128,16 +129,16 @@ Migrations run in the Render **build** (`npm run db:deploy -w @fixflow/server`, 
 
 ## 6. Seeding and resetting the preview
 
-**Seed** (idempotent; creates settings, five services, three demo accounts, two addresses, three technicians). From a developer machine, with the Neon `preview` strings:
+**Seed** (idempotent; creates settings, five services, four demo accounts (the demo technician signs in as Jordan Lee), two addresses, three technicians). From a developer machine, with the Neon `preview` strings:
 
 ```bash
 # bash; PowerShell: $env:NAME = "value"
 DATABASE_URL='<neon preview pooled>' DIRECT_DATABASE_URL='<neon preview direct>' \
-DEMO_ADMIN_PASSWORD='<demo-admin-password>' DEMO_CUSTOMER_PASSWORD='<demo-customer-password>' \
+DEMO_ADMIN_PASSWORD='<demo-admin-password>' DEMO_CUSTOMER_PASSWORD='<demo-customer-password>' DEMO_TECHNICIAN_PASSWORD='<demo-technician-password>' \
 npm run db:seed
 ```
 
-Run it after the first successful Render deploy (the migrations must exist). The passwords must equal `NEXT_PUBLIC_DEMO_ADMIN_PASSWORD` / `NEXT_PUBLIC_DEMO_CUSTOMER_PASSWORD` in Vercel. Running it again with a new password updates the hash.
+Run it after the first successful Render deploy (the migrations must exist). The passwords must equal `NEXT_PUBLIC_DEMO_ADMIN_PASSWORD` / `NEXT_PUBLIC_DEMO_CUSTOMER_PASSWORD` / `NEXT_PUBLIC_DEMO_TECHNICIAN_PASSWORD` in Vercel. Running it again with a new password updates the hash.
 
 **Reset** the preview to a clean state: in Neon, reset or recreate the `preview` branch (or run `DROP SCHEMA public CASCADE; CREATE SCHEMA public;` on it), then trigger a Render deploy (**Manual Deploy → Clear build cache & deploy**) so the migrations run again, then seed. Only ever do this to the `preview` branch.
 
@@ -158,11 +159,11 @@ Run it after the first successful Render deploy (the migrations must exist). The
 | `NODE_ENV` is not `test`, and the database is not the one `TEST_DATABASE_URL` or `E2E_DATABASE_URL` names | those have their own reset behind their own guards |
 | the live connection is on the confirmed database (`current_database()`) | checked before anything is deleted |
 
-It prints the **host and database name** before it acts, never a credential. It needs both `DEMO_*_PASSWORD` values (the demo accounts are created again with them, so this is also how a password is rotated). It does not run migrations: change the schema deliberately with `npm run db:deploy`.
+It prints the **host and database name** before it acts, never a credential. It needs the three `DEMO_*_PASSWORD` values (the demo accounts are created again with them, so this is also how a password is rotated). It does not run migrations: change the schema deliberately with `npm run db:deploy`.
 
 ```bash
 # bash; PowerShell: $env:NAME = "value"
-DEMO_MODE=true CONFIRM_DEMO_RESET=<the demo database's name> DATABASE_URL='<neon demo pooled>' DEMO_ADMIN_PASSWORD='<demo-admin-password>' DEMO_CUSTOMER_PASSWORD='<demo-customer-password>' npm run db:reset-demo
+DEMO_MODE=true CONFIRM_DEMO_RESET=<the demo database's name> DATABASE_URL='<neon demo pooled>' DEMO_ADMIN_PASSWORD='<demo-admin-password>' DEMO_CUSTOMER_PASSWORD='<demo-customer-password>' DEMO_TECHNICIAN_PASSWORD='<demo-technician-password>' npm run db:reset-demo
 ```
 
 It takes about ten seconds on a local database and longer over the internet (every step is several queries). Running it twice gives the same structure, with the dates counted from the new run. Visitors' accounts and anything they entered are removed.
@@ -171,7 +172,7 @@ It takes about ten seconds on a local database and longer over the internet (eve
 
 `.github/workflows/reset-demo.yml` runs the same command on `workflow_dispatch` and once a day at **13:15 UTC** (08:15 or 09:15 in New York, so the showcase's "visit in progress today" is plausible all day; change the cron line for another business time zone). **It is disabled by default**: the job is skipped unless the repository variable `DEMO_RESET_ENABLED` is `true`. To enable it:
 
-1. **Settings → Secrets and variables → Actions → Secrets:** `DEMO_DATABASE_URL` (the Neon **pooled** string of the demo database), `DEMO_ADMIN_PASSWORD`, `DEMO_CUSTOMER_PASSWORD` (the same values as in Vercel's `NEXT_PUBLIC_DEMO_*_PASSWORD`).
+1. **Settings → Secrets and variables → Actions → Secrets:** `DEMO_DATABASE_URL` (the Neon **pooled** string of the demo database), `DEMO_ADMIN_PASSWORD`, `DEMO_CUSTOMER_PASSWORD`, `DEMO_TECHNICIAN_PASSWORD` (the same values as in Vercel's `NEXT_PUBLIC_DEMO_*_PASSWORD`).
 2. **Variables:** `DEMO_DATABASE_NAME` (the demo database's name, which becomes `CONFIRM_DEMO_RESET`) and `DEMO_RESET_ENABLED=true`.
 3. Run the workflow once by hand (**Actions → Reset demo data → Run workflow**) and read the log: the first lines name the host and database; the last say "All 18 checks passed."
 
@@ -191,7 +192,7 @@ A scheduled workflow only runs from the default branch, and GitHub pauses it aft
 
 ### Rotating the demo credentials
 
-If the published credentials are abused: (1) set `PUBLIC_SIGNUP_ENABLED=false` on Render if sign-up is the problem; (2) choose new demo passwords, update `NEXT_PUBLIC_DEMO_ADMIN_PASSWORD` and `NEXT_PUBLIC_DEMO_CUSTOMER_PASSWORD` on Vercel and redeploy the web app; (3) run the reset (or `npm run db:seed`, which replaces a password that no longer matches) with the new `DEMO_*_PASSWORD` values; sessions of the old credentials are removed by the reset. The shared admin cannot be used to change its own password, so rotation is always this procedure.
+If the published credentials are abused: (1) set `PUBLIC_SIGNUP_ENABLED=false` on Render if sign-up is the problem; (2) choose new demo passwords, update the three `NEXT_PUBLIC_DEMO_*_PASSWORD` values on Vercel and redeploy the web app; (3) run the reset (or `npm run db:seed`, which replaces a password that no longer matches) with the new `DEMO_*_PASSWORD` values; sessions of the old credentials are removed by the reset. The shared admin cannot be used to change its own password, so rotation is always this procedure.
 
 ### Limits to know about
 
@@ -337,7 +338,7 @@ The owner does the dashboard steps; the values below are placeholders. The hoste
 4. **Google OAuth:** in Google Cloud Console add `https://<web>` to **Authorized JavaScript origins** of the Web client (section 4.4). On the **consent screen** set the app name (FixFlow), a user support email and the application privacy link `https://<web>/privacy`; publish it (or list the test users you will use: one admin, one customer).
 5. **Render:** apply `render.yaml` (section 4.5) with `plan` as chosen for the demo (the free plan sleeps after about 15 minutes idle, so the first visit waits for a cold start; a paid instance avoids it). Fill `DATABASE_URL`, `DIRECT_DATABASE_URL` (Neon `main`), `WEB_ORIGIN` and `PUBLIC_WEB_URL` (`https://<web>`), `GOOGLE_CLIENT_ID`, `ADMIN_EMAILS` (the seeded demo admin `admin@demo.fixflow.test` and the owner's Google address), `UPSTASH_REDIS_REST_*`, and the six email values. The build applies the migrations to `main`. Check `https://<api>/api/v1/health` and `/health/ready`.
 6. **Vercel:** set the variables of section 3.2 (`API_INTERNAL_URL` before the first build; the demo passwords must **not** be the values in `.env.example`), then deploy (section 4.6). Make sure `WEB_ORIGIN` on Render equals the address the browser shows.
-7. **Reset workflow:** add the GitHub secrets `DEMO_DATABASE_URL` (the Neon **pooled** string of `main`), `DEMO_ADMIN_PASSWORD`, `DEMO_CUSTOMER_PASSWORD` and the variables `DEMO_DATABASE_NAME`, `DEMO_RESET_ENABLED=true`; run **Actions → Reset demo data → Run workflow** (section 6a). The log must name the host and database and end "All 18 checks passed." This is what loads the showcase data (the reset also creates the demo accounts with those passwords).
+7. **Reset workflow:** add the GitHub secrets `DEMO_DATABASE_URL` (the Neon **pooled** string of `main`), `DEMO_ADMIN_PASSWORD`, `DEMO_CUSTOMER_PASSWORD`, `DEMO_TECHNICIAN_PASSWORD` and the variables `DEMO_DATABASE_NAME`, `DEMO_RESET_ENABLED=true`; run **Actions → Reset demo data → Run workflow** (section 6a). The log must name the host and database and end "All 18 checks passed." This is what loads the showcase data (the reset also creates the demo accounts with those passwords).
 8. **Check it** (section 11.3), email (11.4), Google sign-in (the owner, section 11.3), then run the reset once more so the demo is left clean.
 
 ### 11.3 Checking a hosted deployment
@@ -348,7 +349,7 @@ The Playwright suite can run against any hosted address. It starts nothing, rese
 # bash; PowerShell: $env:NAME = "value"
 cd e2e
 export BASE_URL=https://<web>
-export E2E_DEMO_ADMIN_PASSWORD='<demo-admin-password>' E2E_DEMO_CUSTOMER_PASSWORD='<demo-customer-password>'
+export E2E_DEMO_ADMIN_PASSWORD='<demo-admin-password>' E2E_DEMO_CUSTOMER_PASSWORD='<demo-customer-password>' E2E_DEMO_TECHNICIAN_PASSWORD='<demo-technician-password>'
 npx playwright install chromium webkit        # once
 
 # 1. The smoke checks (they change nothing except sign-ins): HTTPS and the security headers, health and

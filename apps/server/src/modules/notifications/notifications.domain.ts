@@ -43,7 +43,7 @@ function requireText(name: string, value: string, maxLength: number): void {
 /**
  * Checks everything about a notification except who receives it. The link is the important part:
  * an absolute URL, a protocol-relative URL or a script URL would turn a notification into a phishing
- * link, so only `/app/...` and `/portal/...` paths are accepted. The value itself is deliberately
+ * link, so only `/app/...`, `/portal/...` and `/technician/...` paths are accepted. The value itself is deliberately
  * left out of the message.
  */
 export function validateNotificationContent(

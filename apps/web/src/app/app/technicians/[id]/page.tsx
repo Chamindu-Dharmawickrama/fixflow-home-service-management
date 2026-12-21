@@ -10,6 +10,7 @@ import { DateTimeText } from "@/components/ui/date-time-text";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { TechnicianAccessCard } from "@/features/admin/components/technician-access-card";
 import { TechnicianActions } from "@/features/admin/components/technician-actions";
 import {
   AvailabilityCard,
@@ -43,8 +44,8 @@ interface TechnicianPageProps {
 
 /**
  * One technician in the business's view (IA-A10, FR-060, FR-062): how to reach them, what they work
- * on, the jobs they have coming up and how much of each of the next seven days is booked. Nothing on
- * this page is ever served to a customer, and the technician cannot sign in to see it.
+ * on, the jobs they have coming up, how much of each of the next seven days is booked, and their
+ * sign-in (D-120). Nothing on this page is ever served to a customer or to the technician.
  */
 export default function AdminTechnicianPage({ params }: TechnicianPageProps) {
   return (
@@ -115,7 +116,10 @@ async function TechnicianContent({ params }: TechnicianPageProps) {
           <AvailabilityCard days={technician.availability} />
           <UpcomingAssignmentsCard technician={technician} timeZone={timeZone} />
         </div>
-        <TechnicianDetailsCard technician={technician} />
+        <div className="flex min-w-0 flex-col gap-6">
+          <TechnicianAccessCard technician={technician} timeZone={timeZone} />
+          <TechnicianDetailsCard technician={technician} />
+        </div>
       </div>
     </>
   );

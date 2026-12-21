@@ -2,7 +2,7 @@
 
 How FixFlow is put together, and why. The HTTP contract is in [API.md](API.md); deployment and operations are in [DEPLOYMENT.md](DEPLOYMENT.md); the visual system is in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
 
-FixFlow is a self-initiated portfolio project: one web application for **one** small home-service business (the fictional _CoolBreeze Home Services_). It has no multi-tenancy, no payment processing and no technician logins. Every statement below describes what exists in the repository; things that do not exist are in [section 14](#14-known-limitations-and-future-work) and are labelled as future.
+FixFlow is a self-initiated portfolio project: one web application for **one** small home-service business (the fictional _CoolBreeze Home Services_). It has no multi-tenancy and no payment processing. Every statement below describes what exists in the repository; things that do not exist are in [section 14](#14-known-limitations-and-future-work) and are labelled as future.
 
 **Contents:** [1 System context](#1-system-context) · [2 Deployment topology](#2-deployment-topology) · [3 Repository and layering](#3-repository-and-layering) · [4 The request pipeline](#4-the-request-pipeline) · [5 Backend modules](#5-backend-modules) · [6 Domain rules](#6-domain-rules) · [7 Data model](#7-data-model) · [8 Security model](#8-security-model) · [9 Activity, notifications and email](#9-activity-notifications-and-email) · [10 The invoice PDF](#10-the-invoice-pdf) · [11 Frontend structure](#11-frontend-structure) · [12 Demo data and the reset](#12-demo-data-and-the-reset) · [13 Testing strategy](#13-testing-strategy) · [14 Known limitations and future work](#14-known-limitations-and-future-work)
 
@@ -15,8 +15,9 @@ One Next.js application serves three experiences, in front of one Express API an
 | Public website | `/`, `/services`, `/services/<slug>`, `/privacy`; `/request-service` (the form needs an account: a visitor is sent to sign-in and back) | anyone |
 | Business admin dashboard | `/app/*` | the business admin (`BUSINESS_ADMIN`) |
 | Customer portal | `/portal/*` | signed-in customers (`CUSTOMER`) |
+| Technician area | `/technician/*` | technicians the admin gave sign-in access (`TECHNICIAN`) |
 
-There are exactly two authenticated roles. Technicians are **records the admin schedules**, not accounts.
+There are three authenticated roles. A technician is a **record the admin schedules**; the admin can also give them sign-in access, an account linked to that record, with which they see the jobs assigned to them, start and complete them, and write progress updates and issue reports. Nobody can register as a technician.
 
 ```mermaid
 flowchart LR
@@ -173,7 +174,7 @@ The session is not loaded by a global middleware: each protected route runs a gu
 | `customers` | A customer's own profile and addresses, and the portal overview; the admin customer directory |
 | `requests` | Customer submission and tracking; the admin queue, review, notes and cancellation |
 | `quotations` | Builder, sending, replacement, voiding, expiry, and the customer's decision |
-| `technicians` | Technician resource records (no logins) |
+| `technicians` | Technician resource records and their sign-in access |
 | `work-orders` | Conversion from an accepted quotation, scheduling, the lifecycle, the calendar, the customer's job pages |
 | `invoices` | Drafting, issuing, voiding, manual payments, the customer's invoice pages and the PDF |
 | `dashboard` | The admin summary read from the database |
@@ -238,7 +239,7 @@ stateDiagram-v2
   NEEDS_RESCHEDULING --> CANCELLED: cancel
 ```
 
-A pending job cannot be completed, a job in progress cannot be cancelled, and `COMPLETED` and `CANCELLED` are terminal.
+A pending job cannot be completed, a job in progress cannot be cancelled, and `COMPLETED` and `CANCELLED` are terminal. **Who takes each step:** the admin schedules, reschedules, sends a job back for a new time and cancels; only the technician assigned to the job starts and completes it (the admin is refused with `403`), and only a technician who can sign in can be given a job. The check is in the lifecycle service, whatever the route.
 
 **Invoice.** Status is _derived_ from the total, the active payments, the due date and issue/void, with the precedence `VOID > DRAFT > PAID > OVERDUE > PARTIALLY_PAID > ISSUED` (`deriveInvoiceStatus`, pure, used by every serializer). The persisted column follows the same table:
 
@@ -290,7 +291,7 @@ Nothing runs on a timer. A quotation expires and an invoice becomes overdue **wh
 
 ## 7. Data model
 
-The schema is `apps/server/prisma/schema.prisma`; the database it produces is defined by the two migrations in `apps/server/prisma/migrations/` (the schema and a second, hand-written migration with the CHECK constraints and partial unique indexes Prisma's schema language cannot express).
+The schema is `apps/server/prisma/schema.prisma`; the database it produces is defined by the migrations in `apps/server/prisma/migrations/` (the schema; a hand-written migration with the CHECK constraints and partial unique indexes Prisma's schema language cannot express; and the technician sign-in and job updates).
 
 ```mermaid
 erDiagram
@@ -318,6 +319,8 @@ erDiagram
   Quotation |o--o| WorkOrder : "is accepted into"
   Quotation |o--o{ Invoice : prices
   Technician |o--o{ WorkOrder : "is assigned to"
+  User |o--o| Technician : "signs in as (TECHNICIAN)"
+  WorkOrder ||--o{ WorkOrderUpdate : "has progress and issues"
   WorkOrder ||--o{ Invoice : "is billed by"
   Invoice ||--o{ InvoiceLineItem : contains
   Invoice ||--o{ PaymentRecord : "is paid by"
@@ -366,7 +369,7 @@ erDiagram
   }
 ```
 
-`BusinessSettings` and `ReferenceCounter` have no relations. The `customerId` columns point at `CustomerProfile.id`, not `User.id`: a customer is the profile of a `CUSTOMER` user. Technicians have no user row.
+`BusinessSettings` and `ReferenceCounter` have no relations. The `customerId` columns point at `CustomerProfile.id`, not `User.id`: a customer is the profile of a `CUSTOMER` user. A technician may point at a `TECHNICIAN` user (`technicians.user_id`, unique), and `WorkOrderUpdate` holds the technician's progress updates and issue reports on a job (append-only, staff-only).
 
 **Conventions**
 
@@ -402,7 +405,7 @@ erDiagram
 
 **Authentication.** Two ways in, one kind of session. A customer signs in with email and password (Argon2id; 10 to 128 characters, not a common password) or with Google (the ID token is verified on the server; the email must be verified by Google). Either creates an opaque server-side session in an HTTP-only cookie. Sign-in errors are generic (the same for an unknown email, a wrong password and a Google-only account) and an unknown email still pays the hashing cost. Password reset answers identically whether or not the account exists, and its token is single-use, hashed at rest and never logged. A change of password revokes the other sessions. Registration never creates an admin.
 
-**Authorization.** Two roles, enforced on the server for every protected endpoint (the UI hides things; that is not a control). `requireAdmin` checks the stored role **and** that the email is still on the `ADMIN_EMAILS` allowlist on every request, so removing an address revokes that admin's access immediately. A customer's identity and scope come from the session, never from an id in the request; a record that is not the caller's own, or does not exist, is `404` rather than `403`, so ids cannot be probed. An authorization matrix test walks Express's router and fails for any route that lacks an entry ([API.md](API.md#route-index) lists all 84 routes with their access class).
+**Authorization.** Three roles, enforced on the server for every protected endpoint (the UI hides things; that is not a control). `requireAdmin` checks the stored role **and** that the email is still on the `ADMIN_EMAILS` allowlist on every request, so removing an address revokes that admin's access immediately. A customer's and a technician's identity and scope come from the session, never from an id in the request (a technician reads and changes only the jobs whose technician they are, and only they start and complete them); a record that is not the caller's own, or does not exist, is `404` rather than `403`, so ids cannot be probed. An authorization matrix test walks Express's router and fails for any route that lacks an entry ([API.md](API.md#route-index) lists all 93 routes with their access class).
 
 **CSRF.** Every unsafe method requires a matching `Origin` (see [section 2](#2-deployment-topology)); a write with a body must be `application/json`.
 
@@ -482,16 +485,17 @@ apps/web/src/
     app/                the admin area: layout (the access gate), dashboard, requests, quotations, jobs,
                         calendar, customers, invoices, technicians, settings, account
     portal/             the customer area: layout (the gate), overview, requests, quotations, jobs, invoices, profile
+    technician/         the technician area: layout (the gate), my jobs, completed jobs, one job, profile
     styleguide/         development only (404 in production)
-  proxy.ts              route protection (Next.js 16 "proxy"): sign-in redirect for /app and /portal
-  features/             marketing, auth, admin, portal, activity, notifications, catalogue
+  proxy.ts              route protection (Next.js 16 "proxy"): sign-in redirect for /app, /portal and /technician
+  features/             marketing, auth, admin, portal, technician, activity, notifications, catalogue
   components/           ui/ (primitives and patterns), forms/, layout/ (the three shells)
   config/navigation.ts  the one typed navigation list; only routes that exist
   lib/                  api (browser and server clients), auth, formatting (money, dates, status), design, settings
 ```
 
 - **Reads in Server Components; writes in client components.** Pages read through the server API client with the forwarded cookie; list filters, sorting and pagination live in the URL (shareable, bookmarkable). Mutations are client components calling the same-origin `/api/v1/*` and then `router.refresh()`. There are no Server Actions for business logic.
-- **Access gates.** The `/app` and `/portal` layouts are the gate: they redirect an unauthenticated visitor to sign-in with a safe `returnTo`, show a permission-denied page to the wrong role, and show an "unavailable" page with a retry when the API does not answer. Pages under them read their data behind their own `<Suspense>`. After a change of session (sign-in, sign-up, sign-out) the app does a full page load, so no stale page is reused.
+- **Access gates.** The `/app`, `/portal` and `/technician` layouts are the gate: they redirect an unauthenticated visitor to sign-in with a safe `returnTo`, show a permission-denied page to the wrong role, and show an "unavailable" page with a retry when the API does not answer. Pages under them read their data behind their own `<Suspense>`. After a change of session (sign-in, sign-up, sign-out) the app does a full page load, so no stale page is reused.
 - **The public pages** read the business and the active services only through a cached helper that never throws: an unreachable API becomes a message with a retry, and `next build` does not need the API.
 - **Display, not rules.** The server's DTOs carry `availableActions`, so the UI offers exactly the actions the server will allow and does not duplicate the transition rules. Business name, time zone and currency come from the settings, never from the browser.
 - **States.** Every screen has a loading skeleton, an empty state with guidance, validation errors beside the fields, a server error with a retry, and a permission-denied state, as applicable. The UI never shows a fake success: "Payment recorded" appears only after the server answered. Destructive actions are confirmed and say what will happen; submit buttons disable while pending; form input survives a recoverable error.
@@ -532,4 +536,4 @@ The showcase is built by the **real services**, not by inserting rows: `apps/ser
 - The Upstash rate limiter, real SMTP delivery and the production hosting have been exercised on the hosted preview only; the production release is a separate step ([DEPLOYMENT.md](DEPLOYMENT.md)).
 - The test suites ran on Windows with Chromium, Firefox and WebKit; mobile widths are emulated, and no real Safari or phone was used.
 
-**Future enhancements (not implemented).** Technician logins and a mobile job view; AI-assisted request summaries (draft only, for staff review); branded email templates with retries; scheduled reminders; working hours and service areas; file attachments with private access controls; reporting; multi-tenancy (this needs explicit architecture and security work, not just a business id column); online payments through a reputable provider without handling card data; localisation.
+**Future enhancements (not implemented).** Emails and push notifications to technicians, and photos on a job; AI-assisted request summaries (draft only, for staff review); branded email templates with retries; scheduled reminders; working hours and service areas; file attachments with private access controls; reporting; multi-tenancy (this needs explicit architecture and security work, not just a business id column); online payments through a reputable provider without handling card data; localisation.

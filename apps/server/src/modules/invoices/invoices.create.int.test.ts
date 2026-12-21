@@ -22,7 +22,14 @@ import {
   voidInvoiceRequest,
 } from "../../test/invoice-world.js";
 import { dataOf, MISSING_ID } from "../../test/quotation-world.js";
-import { at, insertJob, newJob, schedule } from "../../test/work-order-world.js";
+import {
+  at,
+  completeAsTechnician,
+  insertJob,
+  newJob,
+  schedule,
+  startAsTechnician,
+} from "../../test/work-order-world.js";
 
 const prisma = getTestPrisma();
 let w: InvoiceWorld;
@@ -346,15 +353,13 @@ describe("the whole journey, through the real endpoints", () => {
       at("2026-03-03", "10:00"),
       at("2026-03-03", "12:00"),
     );
-    const post = (body: object) =>
-      w.client.post(`${ADMIN_JOBS}/${job.id}/transitions`, { cookie: w.adminCookie }).send(body);
-    expect((await post({ action: "START", expectedStatus: booked.status })).status).toBe(200);
-    const done = await post({
-      action: "COMPLETE",
-      expectedStatus: "IN_PROGRESS",
+    // The technician starts and completes it (D-120).
+    expect(booked.status).toBe("SCHEDULED");
+    await startAsTechnician(w, job.id);
+    await completeAsTechnician(w, job.id, {
       completionNote: "Replaced the capacitor and tested the unit end to end.",
     });
-    expect(done.status).toBe(200);
+    const done = await w.client.get(`${ADMIN_JOBS}/${job.id}`, { cookie: w.adminCookie });
     expect(dataOf<AdminWorkOrderDto>(done).availableActions).toEqual([
       WorkOrderAction.CREATE_INVOICE,
     ]);

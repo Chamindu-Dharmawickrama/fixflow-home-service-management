@@ -124,6 +124,19 @@ async function RequestServiceContent({
       />
     );
   }
+  if (session.user.role === Role.TECHNICIAN) {
+    return (
+      <PermissionDenied
+        title="Requests are made by customers"
+        message="You're signed in as a technician. Customers send service requests; the jobs the business gives you are in your own area."
+        action={
+          <Link href={roleHomePath(session.user.role)} className={buttonVariants()}>
+            Go to my jobs
+          </Link>
+        }
+      />
+    );
+  }
 
   const params = await searchParams;
   const slug = serviceSlugParam(params[SERVICE_PARAM]);

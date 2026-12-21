@@ -231,12 +231,13 @@ Tailwind's breakpoints are used unchanged. Screens are verified at **360, 768, 1
 | **Auth** (`AuthLayout`) | Centred 448 px form card on `page`; from `lg` a left brand panel (`brand-deep` to `brand` gradient) with the logo, one headline and three product facts. |
 | **Admin** (`AdminShell`) | 256 px deep-navy sidebar from `lg` with grouped navigation and the signed-in user; 64 px top bar with context, notifications and user menu; dense but readable content in `max-w-7xl` with `gap-6`; below `lg` the sidebar is a drawer opened from the top bar. |
 | **Portal** (`PortalShell`) | 64 px light top bar, navigation inline from `lg` and a drawer below; one comfortable column of cards (`max-w-5xl`). Deliberately calmer than the admin: customers come to check on one job. |
+| **Technician** (`TechnicianShell`) | The portal's frame (`PortalShell`) with the technician's own navigation (My jobs, Completed, Profile). A technician checks the day's visits on a phone between jobs, so it is one column of cards on a phone and two from `md`, never the admin's dense tables. Technician screens carry no money and no customer email. |
 
 Z-order: sticky headers `z-30`, overlays and drawers `z-50`. Toasts are managed by `sonner`.
 
 ## 7. Navigation and shells
 
-Navigation lives in one typed config, [`apps/web/src/config/navigation.ts`](../apps/web/src/config/navigation.ts): `NAVIGATION.public`, `NAVIGATION.admin` (groups) and `NAVIGATION.portal`, plus `navigationForRole(role)`. **It lists only routes that exist**, so no link is ever dead; a route is added to it in the same change that builds the screen. `navigation.test.ts` fails if an admin path appears in the portal list (customers never see admin links; the server still enforces access), if a path repeats, is not an absolute app path, or uses an unknown icon.
+Navigation lives in one typed config, [`apps/web/src/config/navigation.ts`](../apps/web/src/config/navigation.ts): `NAVIGATION.public`, `NAVIGATION.admin` (groups), `NAVIGATION.portal` and `NAVIGATION.technician`, plus `navigationForRole(role)`. **It lists only routes that exist**, so no link is ever dead; a route is added to it in the same change that builds the screen. `navigation.test.ts` fails if an admin path appears in the portal list (customers never see admin links; the server still enforces access), if a path repeats, is not an absolute app path, or uses an unknown icon.
 
 Add an entry as `{ label, href, icon, match? }` where `icon` is a key of `NAV_ICON_NAMES` (add new keys to `lib/navigation.ts` and `components/layout/nav-icons.ts` together; the registry type makes a missing icon a compile error) and `match` is `"prefix"` (default: stays highlighted on child pages) or `"exact"` (index pages).
 
@@ -248,6 +249,7 @@ Shells take their navigation from the config by default; `/styleguide/shells/*` 
 | `AuthLayout` | `title`, `description`, `homeHref`, `banner`, `footer` (children are the form, wrapped in a card) |
 | `AdminShell` | `navigation`, `homeHref`, `context`, `notifications`, `userMenu`, `sidebarFooter`, `banner` |
 | `PortalShell` | `navigation`, `homeHref`, `notifications`, `userMenu`, `banner` |
+| `TechnicianShell` | `homeHref`, `notifications`, `userMenu`, `banner` (a thin wrapper that hands `PortalShell` the technician navigation; it lives in `features/technician/components`) |
 
 ## 8. Status mapping
 
@@ -346,6 +348,19 @@ A technician has one flag, `isActive`; the state is its name in words. Deactivat
 | `ACTIVE` | Active | success | `circle-check` | Can be given new jobs. |
 | `INACTIVE` | Inactive | neutral | `circle-minus` | Not offered for new jobs. Jobs already assigned stay with them. |
 
+#### Technician sign-in and job updates (badges and labels outside `StatusBadge`)
+
+**Sign-in** (`TechnicianSignInState`, `TECHNICIAN_SIGN_IN_LABELS`) is derived from the technician's linked account: `NONE` "No sign-in" (no account yet), `ACTIVE` "Can sign in", `DISABLED` "Sign-in turned off". Only a technician who can sign in is offered in the scheduling dialog. The technicians list prints the label as quiet text under the status badge, and only when it is not `ACTIVE`, so the usual case adds nothing.
+
+**A technician's update** (`WorkOrderUpdateKind`, `UpdateKindBadge`) is a `Badge` with words and an icon, never colour alone:
+
+| Value | Label | Tone | Icon (Lucide) | What it means |
+|---|---|---|---|---|
+| `PROGRESS` | Progress update | info | `message-square-text` | A note on how the work is going. For the team only. |
+| `ISSUE` | Issue reported | attention | `triangle-alert` | Something the business has to act on; the admins get a notification. For the team only. |
+
+`IssueCountBadge` (attention, `triangle-alert`, "1 issue reported" / "3 issues reported") sits beside the status on job cards and job headers once a job has an issue; it renders nothing at zero.
+
 
 A status the web app does not know yet (the API gained one first) still renders as a neutral badge with a readable label, rather than crashing or showing nothing.
 
@@ -386,7 +401,9 @@ Import from the file, not a barrel. "Client" components carry `"use client"`; th
 | `FormErrorSummary` | Lists every problem with links to the fields; takes focus after a failed submit. Create the form with `shouldFocusError: false`. |
 | `applyApiFieldErrors`, `collectFormErrors`, `getFieldId` | Put the API's `fieldErrors` onto the form (`_` becomes `root.server`); flatten the error tree; stable control ids from field names. |
 
-**Layout** (`src/components/layout`): `PublicLayout`, `AuthLayout`, `AdminShell`, `PortalShell`, `MobileNav` (drawer), `PublicNav` (disclosure), `NavList`/`NavItems`, `SkipLink`.
+**Layout** (`src/components/layout`): `PublicLayout`, `AuthLayout`, `AdminShell`, `PortalShell`, `MobileNav` (drawer), `PublicNav` (disclosure), `NavList`/`NavItems`, `SkipLink`. `TechnicianShell` (`features/technician/components`) wraps `PortalShell`.
+
+**Technician area** (`src/features/technician/components`): `TechnicianJobCard` / `TechnicianJobList` (job cards), `IssueCountBadge`, `UpdateKindBadge` and `WorkOrderUpdateList` (the latter two also on the admin job page), `UpdateForm` (one field, **Add progress update** and **Report an issue**), `TechnicianJobActions` (**Start job** and **Complete job** as `ConfirmDialog`s, offered only when the server lists them).
 
 ## 10. Formatting
 
@@ -572,11 +589,12 @@ Right (1/3, sticky): card Totals preview (subtotal, discount, tax, total) "Recal
 
 **Job detail** (`/app/jobs/[id]`)
 ```
-Breadcrumbs · H1 service · (status)  meta: JOB ref · quotation ref   [Start job] [Reschedule] [Create invoice]
-Left: card Schedule (date, time range, technician) · card Notes · Timeline of status changes
+Breadcrumbs · H1 service · (status)  meta: JOB ref · quotation ref   [Schedule | Reschedule] [Create invoice]
+"Jordan Lee starts this job from their own account. Their updates and any issues appear below."
+Left: card Schedule (date, time range, technician) · card Technician updates · card Notes · Timeline of status changes
 Right: card Customer and address · card Quotation summary (total)
 ```
-Status actions come from `availableActions`. Phone: single column.
+Status actions come from `availableActions`; the admin's never include starting or completing a job, which belong to the technician on it. Phone: single column.
 
 **Calendar** (`/app/calendar`)
 ```
@@ -597,7 +615,7 @@ Phone and tablet default to the **list view** (days as headings, appointments as
 
 *As built.* **Jobs list** (`/app/jobs`): `LinkTabs` *Needs scheduling* (the default, a clean address), *Upcoming*, *In progress*, *Completed* and *All*, each with its count under the other filters; a `role="search"` GET form (search, a technician `Select` that also lists inactive technicians, *Scheduled from* and *to*) whose changes go to the address; a `DataTable` (cards below **1024 px**) with Job (the link) | Status | Customer and city | Service | Scheduled (day, then the time range with the zone's short name, or "Not scheduled yet") | Technician (colour dot and name, or "Unassigned") | Created. `JobsEmpty` has a message for a page past the end, a search with no match and each tab. **Job** (`/app/jobs/[id]`): header with the reference, `StatusBadge kind="workOrder"` and the one **Schedule** / **Reschedule** button the server names; left column *Appointment* (the day, the time range, the length and the technician with their phone and email, or "Not scheduled yet" with what to do), *Scope of work* (the scope and the accepted quotation's `DocumentLines` and totals), *History*; right column *Customer*, *Service address* (with the access notes), *Where it came from* (links to the request and quotation). **Create job** is the main button of an accepted request and of its accepted quotation. **Scheduling dialog** (`Dialog`, max 32 rem, inside the screen at 360 px): a line saying "Times in {zone} ({EST})", Date and Start time side by side from `sm`, *How long* (half-hours to 12 hours; it says when the visit ends, and the day if that is another one), *Technician* (active only), a *region* "{Name}'s other jobs that day", a polite live line "Conflicts with JOB-…, 10:00 AM – 12:00 PM." (red, with a warning icon) or "{Name} is free at that time." (green, with a check), and for a move *Reason for moving it* (a `Textarea` with a counter, "Only your team sees this"). A refusal from the server is a `FormAlert` in the dialog with the server's sentence and "Your entries are kept…". Every state has text and an icon, never colour alone; the page behind an open dialog is hidden from assistive technology, so tests look at it by CSS.
 
-*As built.* **Job** (`/app/jobs/[id]`) gains, under the header, **`JobProgress`**: a `nav` named "Job progress" holding an ordered list of the four steps, each a numbered circle (a tick when done; success colour done, brand colour current, outlined when not reached) with its label and its state **in words** ("done", "current step", "not reached"), a row from `sm` and a column on phones (the circle's wrapper is `w-full` only from `sm`: found in a screenshot at 360 px, where it squeezed the labels); a job that left the path shows "This job left the usual path:" and the `StatusBadge`. The buttons: the main one is the action that moves the job on (**Start job**, **Complete job**, **Schedule**); a scheduled job also has an outline **Reschedule**; **More actions** holds **Needs rescheduling** and **Cancel job** (destructive). Each lifecycle action is a `ConfirmDialog` (max 28 rem): the consequence in words (including what the customer will not be told), a required internal field and an optional second one, both with counters; **Complete job** labels them "Completion summary for the customer" (guidance "What was done, parts replaced, any advice. The customer reads this on their job page.") and "Internal note (optional)" ("Only your team sees this"); **Start job** shows a `role="note"` strip (attention colours) when the booked time has not come. A completed or cancelled job gets a card ("Completion details", "Cancellation") whose sections say, with an icon and words, **Shown to the customer** or **Team only**. A job that needs a new time shows "Needs a new time" with the old appointment as "Previously scheduled" and "Technician then". **Jobs list**: the *Ready to invoice* tab (after *In progress*) with a sortable *Completed* column (also on *Completed*); a former appointment is labelled "Previously scheduled" in the table and the cards.
+*As built.* **Job** (`/app/jobs/[id]`) gains, under the header, **`JobProgress`**: a `nav` named "Job progress" holding an ordered list of the four steps, each a numbered circle (a tick when done; success colour done, brand colour current, outlined when not reached) with its label and its state **in words** ("done", "current step", "not reached"), a row from `sm` and a column on phones (the circle's wrapper is `w-full` only from `sm`: found in a screenshot at 360 px, where it squeezed the labels); a job that left the path shows "This job left the usual path:" and the `StatusBadge`. The buttons: the main one is **Schedule** (or **Reschedule** for a booked job); **More actions** holds **Needs rescheduling** and **Cancel job** (destructive). Starting and completing are not admin buttons: only the technician on the job does them, from the technician area. In their place `JobProgressNotice` says who will ("{Name} starts this job from their own account…"), or, as a `role="note"` strip in attention colours, that the technician cannot sign in so nobody can start or complete it, with what to do. **Technician updates** (`JobUpdatesCard`, shown once the job has a technician) lists their progress updates and issues newest first, each with its `UpdateKindBadge`, and says the customer never sees them. Each admin lifecycle action is a `ConfirmDialog` (max 28 rem): the consequence in words (including what the customer will not be told), a required internal field and an optional second one, both with counters. A completed or cancelled job gets a card ("Completion details", "Cancellation") whose sections say, with an icon and words, **Shown to the customer** or **Team only**. A job that needs a new time shows "Needs a new time" with the old appointment as "Previously scheduled" and "Technician then". **Jobs list**: the *Ready to invoice* tab (after *In progress*) with a sortable *Completed* column (also on *Completed*); a former appointment is labelled "Previously scheduled" in the table and the cards.
 
 *Customer.* **Jobs** (`/portal/jobs`): an `h2` **Upcoming** and an `h2` **Past jobs**, each a named list of cards (a two-column grid from `md`): the reference as the link (the whole card is its target), `StatusBadge`, the service, the day and the time range with the zone's short name, "With {first name}" and, for a finished job, "Completed {date}"; a job with no time says why ("Waiting for a time", "We are finding a new time", "No visit will take place"). Past jobs are paged. Empty: "You don't have a job yet" with a link to the requests. **Job** (`/portal/jobs/[id]`): header with the reference and `StatusBadge`; left column *Where things stand* (the explanation in plain words, when work started or finished, and "Previously booked … That time no longer applies." for a job that needs a new time), *Your visit* (a description list What | When | Where | Who, with "Times are shown on {zone} clocks."), *What we did* (the summary, only when complete); right column *History* and *Where it came from*. The overview's **Upcoming visits** card lists the first three and links to every job; a request's page has a **Your job** card.
 
@@ -611,6 +629,25 @@ Print view: the document only, A4/Letter, no navigation, totals and footer never
 Issuing and receiving payment are clearly different steps. Phone: the document card stacks; payments become cards.
 
 *As built.* **Payments received** (`InvoicePaymentsPanel`) is a full-width card under the status banner, above the document and the side cards (a seven-column table does not fit the 22 rem side column). The header says it is money the team recorded outside FixFlow and that FixFlow does not collect or check payments, and holds **Record payment** (only while the server lists `RECORD_PAYMENT`). Under it a summary `dl` of three tiles: **Total**, **Paid** and **Balance due** (larger; "Paid in full" in the success colour when nothing is owed). Then a `DataTable` (a table from 1024 px, stacked cards below it): Date received | Method | Reference (with the note under it as "Note: …") | Amount (right-aligned, struck through when voided) | Recorded by | Status | Actions. Status is a `StatusBadge` (`kind="payment"`: **Recorded** or **Voided**) and a voided payment's line "Voided {date} by {name}. Reason: …" is **visible text**, not a tooltip; the **Void…** button is named for its row ("Void the $100.00 payment received on Mar 5, 2026"). The empty state is a dashed panel with a banknote icon: "No payments recorded yet. When {customer} pays you outside FixFlow, record it here so the balance stays right." (or "No payments were recorded against this invoice." when none can be). **Record payment** is a `Dialog` (the `schedule-dialog` pattern: unmounted when closed, a save in flight cannot be dismissed, focus goes back to the button): the helper text "Record only payments you've actually received outside FixFlow." under the title, Amount received (starts as the balance) and Date received (today in the business zone, `max` today) side by side from `sm`, **How it was received** (no default), Reference and Notes (each saying "Don't enter card numbers or bank login details."), an inline error beside each field, a `FormAlert` for anything else, and a submit button that shows its busy state and cannot be pressed twice. A `422 PAYMENT_EXCEEDS_BALANCE` is shown beside the amount with the balance that is left and everything typed kept. **Void payment** is a destructive `ConfirmDialog` with a required internal reason and the consequence in amounts ("The invoice balance will increase by $100.00, to $205.64. … The payment stays in the list, marked Voided"). Toasts: "Payment recorded", "Payment voided". The panel is `print:hidden`.
+
+*Sign-in.* **A technician's page** also has a **Sign-in** card (`TechnicianAccessCard`): the state ("No sign-in", the sign-in email and the last sign-in, or turned off with "They are not offered for new jobs while their sign-in is off."), and the one action that state allows: **Give sign-in access** (a `Dialog` with the sign-in email, prefilled from the technician's email, and a temporary password with the help "Give it to them in person or by phone; they can change it on their profile."), **Set a new password**, **Turn off sign-in** (a `ConfirmDialog`: they are signed out everywhere and their jobs stay assigned) or **Turn sign-in back on**. A password is never shown back. A business admin is the only one who creates a technician account; there is no sign-up for technicians.
+
+### Technician area (`TechnicianShell`)
+
+**My jobs** (`/technician`): `PageHeader` "My jobs" with "The visits the business has booked with you and the work under way, soonest first.", then `TechnicianJobList` named "Assigned jobs": cards in one column, two from `md`, each with the reference (the link; the whole card is its target), `StatusBadge kind="workOrder"`, `IssueCountBadge`, the service, the customer and town, the visit on the business's clocks and "Started …" for a job under way. Paged. Empty: "No jobs assigned to you" ("When the business books a visit with you, it appears here and you get a notification.") with **View completed jobs** when there are some.
+
+**Completed** (`/technician/completed`): the same cards, most recent first, with "Completed …"; empty "No completed jobs yet".
+
+**Job** (`/technician/jobs/[id]`)
+```
+Breadcrumbs (My jobs | Completed) · H1 JOB ref · (status) (2 issues reported)  meta: service · customer   [Start job | Complete job]
+Left: card Where things stand (one sentence, started, completed) · card The work (scope) · card What you told the customer (when complete)
+      card Updates and issues: UpdateForm, then WorkOrderUpdateList (newest first)
+Right (22 rem from lg): card Visit (When · Where with access notes · Customer name and phone)
+```
+**Start job** confirms that the start is recorded as now and warns, without blocking, when the booked time has not come. **Complete job** asks for "Completion summary for the customer" (required, with a counter) and "Note for the business (optional)"; the customer reads the summary on their job page, the note stays with the team. The update form has one field ("What happened?", 5 to 1000 characters) and two buttons: **Add progress update** and **Report an issue** (a completed job takes no more updates, and the form says so). A job the business changed meanwhile reloads with "This job was changed by the business, so the page has been reloaded." A job given to someone else is "We couldn't find that job". Phone: one column, the Visit card after the work.
+
+**Profile** (`/technician/profile`): "Your profile" with *Details* (name, phone, contact email, specialties and whether the business can book new jobs with them; "The business keeps these. Ask the business to change anything that is wrong."), *Your work* (jobs assigned now and completed) and *Sign-in* (the sign-in email and the shared change-password form, so a temporary password can be replaced).
 
 ### Customer portal (`PortalShell`)
 

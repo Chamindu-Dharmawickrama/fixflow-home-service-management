@@ -59,6 +59,11 @@ describe("ErrorCode", () => {
         "INVOICE_NOT_PAYABLE",
         "PAYMENT_EXCEEDS_BALANCE",
         "PAYMENT_ALREADY_VOIDED",
+        // T28 — technician sign-in and area
+        "TECHNICIAN_NO_ACCESS",
+        "TECHNICIAN_ONLY_ACTION",
+        "TECHNICIAN_ACCESS_EXISTS",
+        "TECHNICIAN_ACCESS_MISSING",
       ].sort(),
     );
   });

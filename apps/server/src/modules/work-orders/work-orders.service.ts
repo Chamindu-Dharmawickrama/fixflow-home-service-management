@@ -49,6 +49,8 @@ import {
   schedulingConflictError,
   staleWorkOrderError,
   technicianInactiveError,
+  technicianNoAccessError,
+  technicianNotification,
   validateSchedule,
 } from "./work-orders.domain.js";
 import {
@@ -492,11 +494,14 @@ async function convertInTransaction(
  * 1. the job's row is locked, then its status is judged: a stale `expectedStatus` is `409
  *    STALE_STATE`, a status that cannot be scheduled is `409 INVALID_STATE_TRANSITION`;
  * 2. a reschedule needs a reason, a first booking takes none (`422`);
- * 3. the technician's row is locked (D-25) and must exist and be active (`422 TECHNICIAN_INACTIVE`);
+ * 3. the technician's row is locked (D-25) and must exist, be active (`422 TECHNICIAN_INACTIVE`) and
+ *    be able to sign in (`422 TECHNICIAN_NO_ACCESS`), because only they can start and complete it (D-120);
  * 4. no other scheduled or in-progress job of that technician overlaps the times (`409
  *    SCHEDULING_CONFLICT`, naming the first). Because the lock is held until the commit, two
  *    schedulings of one technician run one after the other, and the second sees the first;
  * 5. the status is moved by a conditional update, the history is written and the customer is told.
+ *    The technician is told too (D-120): a new job, a new time, or (for the one it was taken from)
+ *    that it is no longer theirs.
  *
  * Changing only the technician is not a reschedule: the customer's date and window are the same, so
  * they are told nothing, and the event is staff-only. The customer is told the date and window and
@@ -530,6 +535,7 @@ export async function scheduleWorkOrder(
         requestId: true,
         customerId: true,
         serviceNameSnapshot: true,
+        addressCity: true,
         scheduledStart: true,
         scheduledEnd: true,
         technicianId: true,
@@ -556,6 +562,9 @@ export async function scheduleWorkOrder(
     }
     if (!technician.isActive) {
       throw technicianInactiveError(technician.name);
+    }
+    if (!technician.canSignIn) {
+      throw technicianNoAccessError(technician.name);
     }
 
     const business = await loadBusiness(tx);
@@ -590,7 +599,7 @@ export async function scheduleWorkOrder(
         ? null
         : await tx.technician.findUnique({
             where: { id: job.technicianId },
-            select: { id: true, name: true },
+            select: { id: true, name: true, userId: true },
           });
     const actor = await tx.user.findUniqueOrThrow({
       where: { id: auth.userId },
@@ -643,6 +652,44 @@ export async function scheduleWorkOrder(
         }),
       }),
     });
+
+    // The technicians (D-120). A first booking or a new technician is a new job for them; the same
+    // technician with a new time is told the time; the technician a job was taken from is told it is
+    // gone. (A job that needed a new time already told its old technician when it left their day.)
+    const techTexts = (event: "assigned" | "rescheduled" | "unassigned") =>
+      technicianNotification({
+        event,
+        reference: job.reference,
+        serviceName: job.serviceNameSnapshot,
+        city: job.addressCity,
+        start: event === "unassigned" ? (previous?.start ?? null) : start,
+        end: event === "unassigned" ? (previous?.end ?? null) : end,
+        timeZone: business.timeZone,
+      });
+    const technicianLink = `/technician/jobs/${id}`;
+    if (technician.userId !== null) {
+      const event = !technicianChanged && kind === "rescheduled" ? "rescheduled" : "assigned";
+      await notify(tx, {
+        recipientUserId: technician.userId,
+        type:
+          event === "rescheduled"
+            ? NotificationType.JOB_RESCHEDULED
+            : NotificationType.JOB_ASSIGNED,
+        ...techTexts(event),
+        linkPath: technicianLink,
+        entity: { type: ActivityEntityType.WORK_ORDER, id },
+      });
+    }
+    if (rescheduling && previousTechnician !== null && previousTechnician.userId !== null) {
+      await notify(tx, {
+        recipientUserId: previousTechnician.userId,
+        type: NotificationType.JOB_UNASSIGNED,
+        ...techTexts("unassigned"),
+        // The job is not theirs any more, so the link is their list, not the job.
+        linkPath: "/technician",
+        entity: { type: ActivityEntityType.WORK_ORDER, id },
+      });
+    }
 
     if (kind === "reassigned") {
       return;

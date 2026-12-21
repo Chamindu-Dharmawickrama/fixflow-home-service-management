@@ -17,6 +17,7 @@ const ENUM_NAMES = [
   "EmailDeliveryStatus",
   "ActivityEntityType",
   "ReferenceType",
+  "WorkOrderUpdateKind",
 ] as const;
 
 describe("domain enums", () => {
@@ -70,5 +71,10 @@ describe("domain enums", () => {
       "OVERDUE",
       "VOID",
     ]);
+  });
+
+  it("has three roles, technicians included (D-120)", () => {
+    expect(Object.values(enums.Role)).toEqual(["BUSINESS_ADMIN", "CUSTOMER", "TECHNICIAN"]);
+    expect(Object.values(enums.WorkOrderUpdateKind)).toEqual(["PROGRESS", "ISSUE"]);
   });
 });

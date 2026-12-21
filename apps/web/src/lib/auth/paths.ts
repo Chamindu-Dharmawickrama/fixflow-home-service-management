@@ -20,9 +20,13 @@ export const RESET_PASSWORD_PATH = "/reset-password";
  */
 export const SESSION_COOKIE_NAMES = ["fixflow_session", "__Host-fixflow_session"] as const;
 
-export type AppArea = "admin" | "portal";
+export type AppArea = "admin" | "portal" | "technician";
 
-const AREA_PREFIX: Record<AppArea, string> = { admin: "/app", portal: "/portal" };
+const AREA_PREFIX: Record<AppArea, string> = {
+  admin: "/app",
+  portal: "/portal",
+  technician: "/technician",
+};
 
 /**
  * Pages outside `/portal` that are still for customers only. The request form lives at
@@ -33,7 +37,7 @@ export const CUSTOMER_PAGES = ["/request-service"] as const;
 
 /** Which signed-in area a path belongs to, or `undefined` for public pages. */
 export function areaOf(pathname: string): AppArea | undefined {
-  for (const area of ["admin", "portal"] as const) {
+  for (const area of ["admin", "portal", "technician"] as const) {
     const prefix = AREA_PREFIX[area];
     if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
       return area;
@@ -52,7 +56,14 @@ export function roleHomePath(role: Role): string {
 
 /** The area a role may use. */
 export function areaForRole(role: Role): AppArea {
-  return role === Role.BUSINESS_ADMIN ? "admin" : "portal";
+  switch (role) {
+    case Role.BUSINESS_ADMIN:
+      return "admin";
+    case Role.TECHNICIAN:
+      return "technician";
+    case Role.CUSTOMER:
+      return "portal";
+  }
 }
 
 /** `/login?returnTo=%2Fapp%2Fdashboard`, with the destination made safe first. */
@@ -85,8 +96,8 @@ export interface ProtectionInput {
 }
 
 /**
- * The first line of route protection (the Next.js proxy): a request for `/app/*` or `/portal/*`
- * without a session cookie is sent to sign-in, remembering where it was headed. `/app` itself has
+ * The first line of route protection (the Next.js proxy): a request for `/app/*`, `/portal/*` or
+ * `/technician/*` without a session cookie is sent to sign-in, remembering where it was headed. `/app` itself has
  * no page, so it goes to the dashboard. Returns the URL to redirect to, or `undefined` to let the
  * request through. The layouts then check the session with the API; this only saves a render for
  * the obvious case.

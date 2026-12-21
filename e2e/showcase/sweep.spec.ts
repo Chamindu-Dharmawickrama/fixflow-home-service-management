@@ -10,7 +10,8 @@ import { seriousViolations } from "../tests/helpers/public.js";
 
 /**
  * The T25 sweep (FR-004, NFR-02, NFR-03, AC-UQ-03, SC-04, UX-07, UX-08) on the showcase data: every
- * key screen of the public site, the sign-in pages, the portal and the business application, at 360,
+ * key screen of the public site, the sign-in pages, the portal, the business application and the
+ * technician area (D-120), at 360,
  * 768, 1024 and 1440 px. On each one:
  *
  * - axe (WCAG 2.0/2.1/2.2 A and AA rules) reports no serious or critical violation;
@@ -185,6 +186,32 @@ async function portalScreens(): Promise<Screen[]> {
   ];
 }
 
+/** The demo technician's screens (D-120): Jordan Lee's lists, a job under way and one finished. */
+async function technicianScreens(): Promise<Screen[]> {
+  const ids = await withDatabase(async (prisma) => {
+    const pick = async (row: Promise<{ id: string }>) => (await row).id;
+    const jordans = { technician: { name: "Jordan Lee" } };
+    return {
+      job: await pick(
+        prisma.workOrder.findFirstOrThrow({
+          where: { ...jordans, status: { in: ["IN_PROGRESS", "SCHEDULED"] } },
+          orderBy: { status: "asc" },
+        }),
+      ),
+      completed: await pick(
+        prisma.workOrder.findFirstOrThrow({ where: { ...jordans, status: "COMPLETED" } }),
+      ),
+    };
+  });
+  return [
+    { name: "T01-jobs", path: "/technician" },
+    { name: "T02-completed", path: "/technician/completed" },
+    { name: "T03-job", path: `/technician/jobs/${ids.job}` },
+    { name: "T04-job-completed", path: `/technician/jobs/${ids.completed}` },
+    { name: "T05-profile", path: "/technician/profile" },
+  ];
+}
+
 const PUBLIC_SCREENS: Screen[] = [
   { name: "P01-home", path: "/" },
   { name: "P02-services", path: "/services" },
@@ -211,6 +238,12 @@ for (const width of WIDTHS) {
   test(`business application screens at ${String(width)} px`, async ({ page }) => {
     const screens = await adminScreens();
     await loginAs(page, "admin");
+    await sweep(page, width, screens);
+  });
+
+  test(`technician screens at ${String(width)} px`, async ({ page }) => {
+    const screens = await technicianScreens();
+    await loginAs(page, "technician");
     await sweep(page, width, screens);
   });
 }

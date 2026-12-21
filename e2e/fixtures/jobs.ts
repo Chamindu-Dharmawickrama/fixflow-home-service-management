@@ -5,7 +5,7 @@ import { wallClockToInstant } from "@fixflow/shared";
 import { withDatabase } from "./accounts.js";
 import { createJobFor } from "./customers.js";
 import { BUSINESS_TIME_ZONE, businessDay, createSentQuotationFor } from "./quotations.js";
-import { insertTechnician } from "./technicians.js";
+import { insertSigningInTechnician } from "./technicians.js";
 
 /**
  * Helpers for the job and scheduling specs (T17), in the style of the other fixtures: the specs make
@@ -162,5 +162,6 @@ export { withDatabase as withDatabaseQuery } from "./accounts.js";
  * one conflict line read "... and 1 more". Remove them afterwards with `deleteTechniciansTagged`.
  */
 export async function ownTechnician(tag: string) {
-  return insertTechnician(tag, { name: `Jordan Lee ${tag}`, calendarColor: "blue" });
+  // They can sign in (`signIn.email`, `signIn.password`): only they start and complete the job (D-120).
+  return insertSigningInTechnician(tag, { name: `Jordan Lee ${tag}`, calendarColor: "blue" });
 }

@@ -48,7 +48,16 @@ describe("technician constants", () => {
   });
 
   it("names the actions and the filters", () => {
-    expect(Object.values(TechnicianAction)).toEqual(["EDIT", "DEACTIVATE", "ACTIVATE"]);
+    expect(Object.values(TechnicianAction)).toEqual([
+      "EDIT",
+      "DEACTIVATE",
+      "ACTIVATE",
+      // Sign-in access (D-120)
+      "GRANT_ACCESS",
+      "SET_PASSWORD",
+      "DISABLE_ACCESS",
+      "ENABLE_ACCESS",
+    ]);
     expect(TECHNICIAN_ACTIVE_FILTERS).toEqual(["true", "false", "all"]);
     expect(ADMIN_TECHNICIAN_SORT_FIELDS).toEqual(["name"]);
   });

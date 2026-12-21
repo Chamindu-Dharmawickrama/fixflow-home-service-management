@@ -16,8 +16,9 @@ import {
 import { seriousViolations } from "./helpers/public.js";
 
 /**
- * The states of the job lifecycle screens (T18): the admin's job pages in every status with their
- * dialogs, the Ready to invoice tab, and the customer's overview, job list and job pages, at the four
+ * The states of the job lifecycle screens (T18, T28): the admin's job pages in every status with
+ * their dialogs, the Ready to invoice tab, the technician's lists, profile and job pages with their
+ * dialogs (D-120), and the customer's overview, job list and job pages, at the four
  * required widths, with ordinary content and with text as long as the rules allow (an unbroken word
  * included). Each is axe-clean, nothing scrolls sideways, and every dialog stays inside the screen.
  * Each test makes the customers and the technician it needs (the tests run in parallel on one
@@ -84,6 +85,13 @@ async function openAdminJob(page: Page, job: { jobId: string; jobReference: stri
   });
 }
 
+async function openTechnicianJobPage(page: Page, job: { jobId: string; jobReference: string }) {
+  await page.goto(`/technician/jobs/${job.jobId}`);
+  await expect(page.getByRole("heading", { level: 1, name: job.jobReference })).toBeVisible({
+    timeout: NAVIGATION_TIMEOUT,
+  });
+}
+
 async function openPortalJob(page: Page, job: { jobId: string; jobReference: string }) {
   await page.goto(`/portal/jobs/${job.jobId}`);
   await expect(page.getByRole("heading", { level: 1, name: job.jobReference })).toBeVisible({
@@ -135,34 +143,16 @@ test.describe("the admin's job screens at the four widths", () => {
       ).toBeVisible();
       await expectPageFits(page, "the Ready to invoice tab", width);
 
-      // ---- A job under way: Complete job, with a summary as long as it may be -------------------
+      // ---- A job under way: the technician completes it, so it has no Complete here (D-120) ------
       await openAdminJob(page, w.started);
       await expectPageFits(page, "a job in progress", width);
-      const complete = page.getByRole("button", { name: "Complete job", exact: true });
-      await expectHydrated(complete);
-      await complete.click();
-      const dialog = page.getByRole("alertdialog", { name: `Complete ${w.started.jobReference}?` });
-      await expect(dialog).toBeVisible();
-      await expectDialogFits(page, dialog, "the Complete job dialog", width);
-      await dialog
-        .getByLabel(/Completion summary for the customer/)
-        .fill(LONG_SUMMARY.slice(0, 2000));
-      await dialog.getByLabel(/Internal note/).fill(LONG_INTERNAL);
-      await expectDialogFits(page, dialog, "the filled Complete job dialog", width);
-      await closeDialog(page);
+      await expect(page.getByRole("button", { name: "Complete job", exact: true })).toHaveCount(0);
 
-      // ---- A scheduled job: Start job (the time has not come), then the two menu dialogs --------
+      // ---- A scheduled job: no Start job, and the two menu dialogs ------------------------------
       await openAdminJob(page, w.scheduled);
       await expectPageFits(page, "a scheduled job", width);
-      const start = page.getByRole("button", { name: "Start job", exact: true });
-      await expectHydrated(start);
-      await start.click();
-      const startDialog = page.getByRole("alertdialog", {
-        name: `Start ${w.scheduled.jobReference}?`,
-      });
-      await expect(startDialog.getByRole("note")).toBeVisible();
-      await expectDialogFits(page, startDialog, "the Start job dialog with its notice", width);
-      await closeDialog(page);
+      await expect(page.getByRole("button", { name: "Start job", exact: true })).toHaveCount(0);
+      await expectHydrated(page.getByRole("button", { name: "Reschedule", exact: true }));
 
       await page.getByRole("button", { name: "More actions" }).click();
       await expect(page.getByRole("menuitem", { name: "Cancel job" })).toBeVisible();
@@ -216,6 +206,88 @@ test.describe("the admin's job screens at the four widths", () => {
     await expect(page.getByText(/create invoice/i)).toHaveCount(0);
     await expectPageFits(page, "the empty Ready to invoice tab", 360);
   });
+});
+
+test.describe("the technician's screens at the four widths (D-120)", () => {
+  for (const width of WIDTHS) {
+    test(`work at ${String(width)} px: lists, profile, every kind of job and every dialog`, async ({
+      page,
+    }) => {
+      const w = await world();
+      await useViewport(page, width);
+      await loginAs(page, w.jordan.signIn);
+
+      // ---- The two lists and the profile --------------------------------------------------------
+      await page.goto("/technician");
+      await expect(page.getByRole("list", { name: "Assigned jobs" })).toBeVisible({
+        timeout: NAVIGATION_TIMEOUT,
+      });
+      await expectPageFits(page, "the assigned jobs", width);
+      await page.goto("/technician/completed");
+      await expect(page.getByRole("list", { name: "Completed jobs" })).toBeVisible({
+        timeout: NAVIGATION_TIMEOUT,
+      });
+      await expectPageFits(page, "the completed jobs", width);
+      await page.goto("/technician/profile");
+      await expect(page.getByRole("heading", { level: 1, name: "Your profile" })).toBeVisible({
+        timeout: NAVIGATION_TIMEOUT,
+      });
+      await expectPageFits(page, "the profile", width);
+
+      // ---- A job under way: an issue as long as it may be, then Complete job ---------------------
+      await openTechnicianJobPage(page, w.started);
+      await expectPageFits(page, "a job in progress", width);
+      const box = page.getByRole("textbox", { name: /What happened/ });
+      await expectHydrated(box);
+      await box.fill(`${UNBROKEN} ${"The part is the wrong size. ".repeat(30)}`.slice(0, 1000));
+      await page.getByRole("button", { name: "Report an issue" }).click();
+      await expect(page.getByRole("list", { name: "Updates on this job" })).toBeVisible({
+        timeout: 20_000,
+      });
+      await expectPageFits(page, "a job in progress with a long issue", width);
+      const complete = page.getByRole("button", { name: "Complete job", exact: true });
+      await expectHydrated(complete);
+      await complete.click();
+      const dialog = page.getByRole("alertdialog", { name: `Complete ${w.started.jobReference}?` });
+      await expect(dialog).toBeVisible();
+      await expectDialogFits(page, dialog, "the Complete job dialog", width);
+      await dialog
+        .getByLabel(/Completion summary for the customer/)
+        .fill(LONG_SUMMARY.slice(0, 2000));
+      await dialog.getByLabel(/Note for the business/).fill(LONG_INTERNAL);
+      await expectDialogFits(page, dialog, "the filled Complete job dialog", width);
+      await closeDialog(page);
+
+      // ---- A scheduled job: Start job (the time has not come) ----------------------------------
+      await openTechnicianJobPage(page, w.scheduled);
+      await expectPageFits(page, "a scheduled job", width);
+      const start = page.getByRole("button", { name: "Start job", exact: true });
+      await expectHydrated(start);
+      await start.click();
+      const startDialog = page.getByRole("alertdialog", {
+        name: `Start ${w.scheduled.jobReference}?`,
+      });
+      await expect(startDialog.getByRole("note")).toBeVisible();
+      await expectDialogFits(page, startDialog, "the Start job dialog with its notice", width);
+      await closeDialog(page);
+
+      // ---- The jobs that have ended or left their day ------------------------------------------
+      for (const [job, label] of [
+        [w.completed, "a completed job with long notes"],
+        [w.needs, "a job that needs a new time"],
+        [w.cancelled, "a cancelled job"],
+      ] as const) {
+        await openTechnicianJobPage(page, job);
+        await expectPageFits(page, label, width);
+      }
+
+      // A job that is not theirs looks like one that does not exist.
+      await page.goto(`/technician/jobs/${w.pending.jobId}`);
+      await expect(
+        page.getByRole("heading", { level: 1, name: "We couldn't find that job" }),
+      ).toBeVisible({ timeout: NAVIGATION_TIMEOUT });
+    });
+  }
 });
 
 test.describe("the customer's job screens at the four widths", () => {

@@ -47,7 +47,10 @@ import {
   changeRequestStatus,
 } from "../../modules/requests/requests.admin.service.js";
 import { submitRequest } from "../../modules/requests/requests.service.js";
-import { transitionWorkOrderStatus } from "../../modules/work-orders/work-orders.lifecycle.service.js";
+import {
+  applyWorkOrderTransition,
+  transitionWorkOrderStatus,
+} from "../../modules/work-orders/work-orders.lifecycle.service.js";
 import {
   convertToWorkOrder,
   scheduleWorkOrder,
@@ -257,15 +260,32 @@ async function loadServices(prisma: PrismaClient): Promise<Map<string, string>> 
   return new Map(rows.map((row) => [row.slug, row.id]));
 }
 
-/** The base seed's three technicians plus the showcase's fourth. */
-async function ensureTechnicians(prisma: PrismaClient): Promise<Map<TechnicianKey, string>> {
-  const found = new Map<TechnicianKey, string>();
+/** A technician the stories book, and the session they start and complete their jobs with (D-120). */
+interface ShowcaseTechnician {
+  id: string;
+  auth: AuthContext;
+}
+
+/**
+ * The base seed's three technicians plus the showcase's fourth, each with sign-in access, because
+ * only a technician who can sign in can be booked and only they start and complete their jobs
+ * (D-120). Jordan Lee already has the demo technician account from the base seed. The others get an
+ * account whose password is random and discarded, like the showcase customers: nobody can sign in
+ * with it until an admin sets a new one.
+ */
+async function ensureTechnicians(
+  prisma: PrismaClient,
+): Promise<Map<TechnicianKey, ShowcaseTechnician>> {
+  const found = new Map<TechnicianKey, ShowcaseTechnician>();
   for (const [key, name] of Object.entries(TECHNICIAN_NAMES) as [TechnicianKey, string][]) {
-    let row = await prisma.technician.findFirst({ where: { name }, select: { id: true } });
+    let row = await prisma.technician.findFirst({
+      where: { name },
+      select: { id: true, email: true, user: { select: { id: true, email: true } } },
+    });
     if (row === null && name === SHOWCASE_TECHNICIAN.name) {
       row = await prisma.technician.create({
         data: { ...SHOWCASE_TECHNICIAN, specialties: [...SHOWCASE_TECHNICIAN.specialties] },
-        select: { id: true },
+        select: { id: true, email: true, user: { select: { id: true, email: true } } },
       });
     }
     if (row === null) {
@@ -273,7 +293,27 @@ async function ensureTechnicians(prisma: PrismaClient): Promise<Map<TechnicianKe
         `The technician ${name} is missing. Run the base seed first (npm run db:seed).`,
       );
     }
-    found.set(key, row.id);
+    let user = row.user;
+    if (user === null) {
+      const email = row.email ?? `${key}.technician@coolbreeze.test`;
+      // Random and discarded: see the note above.
+      const passwordHash = await hashPassword(randomBytes(32).toString("base64url"));
+      user = await prisma.user.create({
+        data: { email, name, role: Role.TECHNICIAN, passwordHash },
+        select: { id: true, email: true },
+      });
+      await prisma.technician.update({ where: { id: row.id }, data: { userId: user.id } });
+    }
+    found.set(key, {
+      id: row.id,
+      auth: {
+        userId: user.id,
+        role: Role.TECHNICIAN,
+        email: user.email,
+        technicianId: row.id,
+        sessionId: SEED_SESSION_ID,
+      },
+    });
   }
   return found;
 }
@@ -411,7 +451,7 @@ interface PlanContext {
   calendar: ShowcaseCalendar;
   admin: AuthContext;
   services: Map<string, string>;
-  technicians: Map<TechnicianKey, string>;
+  technicians: Map<TechnicianKey, ShowcaseTechnician>;
   people: Map<string, Person>;
   settings: { timeZone: string; quotationValidityDays: number; invoiceDueDays: number };
   todays: ReturnType<typeof todaysVisit>;
@@ -611,10 +651,11 @@ function registerPlan(plan: Plan, c: PlanContext): void {
   // 7. The visit is booked, then happens (or does not).
   let jobStatus: WorkOrderStatus = WorkOrderStatus.PENDING_SCHEDULING;
   if (plan.schedule !== undefined && visit !== undefined) {
-    const technicianId = c.technicians.get(plan.schedule.technician);
-    if (technicianId === undefined) {
+    const technician = c.technicians.get(plan.schedule.technician);
+    if (technician === undefined) {
       throw new ShowcaseError(`${plan.label}: unknown technician ${plan.schedule.technician}.`);
     }
+    const technicianId = technician.id;
     c.step(calendar.past(plan.schedule.at), `${plan.label}: the visit is booked`, async () => {
       await scheduleWorkOrder(deps, admin, job.value.id, {
         scheduledStart: visit.start,
@@ -627,7 +668,8 @@ function registerPlan(plan: Plan, c: PlanContext): void {
 
     if (plan.started === true) {
       c.step(notFuture(after(visit.start, 5)), `${plan.label}: the technician starts`, async () => {
-        await transitionWorkOrderStatus(deps, admin, job.value.id, {
+        // Only the technician on the job starts it (D-120).
+        await applyWorkOrderTransition(deps, technician.auth, job.value.id, {
           action: WorkOrderAction.START,
           expectedStatus: WorkOrderStatus.SCHEDULED,
         });
@@ -637,7 +679,7 @@ function registerPlan(plan: Plan, c: PlanContext): void {
     if (plan.completed !== undefined) {
       const { completed } = plan;
       c.step(notFuture(after(visit.end, 10)), `${plan.label}: the job is completed`, async () => {
-        await transitionWorkOrderStatus(deps, admin, job.value.id, {
+        await applyWorkOrderTransition(deps, technician.auth, job.value.id, {
           action: WorkOrderAction.COMPLETE,
           expectedStatus: WorkOrderStatus.IN_PROGRESS,
           completionNote: completed.note,

@@ -244,7 +244,9 @@ describe("ScheduleDialog: what it shows", () => {
     serve({ technicians: () => [] });
     renderDialog();
 
-    expect(await screen.findByText(/no active technicians to give this job to/)).toBeVisible();
+    expect(await screen.findByText(/There are no technicians to give this job to/)).toBeVisible();
+    // It says what makes a technician listed: active and able to sign in (D-120).
+    expect(screen.getByText(/must be active and able to\s+sign in/)).toBeVisible();
   });
 
   it("says how long the visit is and when it ends, on the business's clocks", async () => {

@@ -10,8 +10,13 @@ export interface AuthContext {
   role: Role;
   /** The normalized email address; the admin allowlist is checked against it (D-08). */
   email: string;
-  /** The `CustomerProfile` id of a `CUSTOMER`. Absent for admins. */
+  /** The `CustomerProfile` id of a `CUSTOMER`. Absent for admins and technicians. */
   customerId?: string;
+  /**
+   * The `Technician` id a `TECHNICIAN` user is linked to (D-120). Technician scoping always starts
+   * here: a technician reads and changes only the jobs whose technician this is.
+   */
+  technicianId?: string;
   sessionId: string;
 }
 

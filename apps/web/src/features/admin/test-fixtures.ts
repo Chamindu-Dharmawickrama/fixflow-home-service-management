@@ -356,9 +356,10 @@ export function technicianListItem(
     specialties: ["Air conditioning", "Heat pumps"],
     calendarColor: "blue",
     isActive: true,
+    signIn: "ACTIVE",
     upcomingJobCount: 0,
     nextJob: null,
-    availableActions: ["EDIT", "DEACTIVATE"],
+    availableActions: ["EDIT", "DEACTIVATE", "SET_PASSWORD", "DISABLE_ACCESS"],
     ...overrides,
   };
 }
@@ -368,6 +369,12 @@ export function adminTechnician(overrides: Partial<AdminTechnicianDto> = {}): Ad
   return {
     ...technicianListItem(),
     notes: "Senior technician. Takes the diagnostic visits first thing in the morning.",
+    access: {
+      email: "jordan@coolbreeze.test",
+      isActive: true,
+      lastSignInAt: "2026-03-01T13:00:00.000Z",
+      createdAt: "2026-02-20T15:00:00.000Z",
+    },
     createdAt: "2026-10-28T12:00:00.000Z",
     updatedAt: "2026-10-30T09:30:00.000Z",
     upcomingAssignments: [],
@@ -429,6 +436,7 @@ export function adminJob(overrides: Partial<AdminWorkOrderDto> = {}): AdminWorkO
       phone: "(212) 555-0151",
       email: "jordan.lee@coolbreeze.test",
       isActive: true,
+      canSignIn: true,
     },
     customer: {
       id: CUSTOMER_ID,
@@ -486,7 +494,10 @@ export function adminJob(overrides: Partial<AdminWorkOrderDto> = {}): AdminWorkO
     createdAt: "2026-03-01T14:05:00.000Z",
     updatedAt: "2026-03-02T09:30:00.000Z",
     timeline: [],
-    availableActions: ["RESCHEDULE", "START", "MARK_NEEDS_RESCHEDULING", "CANCEL"],
+    updates: [],
+    issueCount: 0,
+    // Starting and completing are the technician's (D-120), so the admin never has them.
+    availableActions: ["RESCHEDULE", "MARK_NEEDS_RESCHEDULING", "CANCEL"],
     ...overrides,
   };
 }
@@ -510,7 +521,7 @@ export function startedJob(overrides: Partial<AdminWorkOrderDto> = {}): AdminWor
     status: "IN_PROGRESS",
     statusLabel: "In progress",
     startedAt: "2026-03-03T15:05:00.000Z",
-    availableActions: ["COMPLETE", "MARK_NEEDS_RESCHEDULING"],
+    availableActions: ["MARK_NEEDS_RESCHEDULING"],
     ...overrides,
   });
 }

@@ -38,6 +38,12 @@ import {
   sendThroughDialog,
   toast,
 } from "../tests/helpers/quotations.js";
+import {
+  completeJob,
+  technicianJobBadge,
+  technicianPage,
+  writeUpdate,
+} from "../tests/helpers/technician.js";
 
 /**
  * The complete primary journey of spec §18.3 (T25, TS-E2E-01, WF-7.1 to WF-7.7, SC-03, SC-06), on the
@@ -45,7 +51,8 @@ import {
  * and each step's outcome is checked on screen and in the database it wrote to.
  *
  *  1. the demo customer signs in            6. the admin creates the job and schedules it
- *  2. and asks for an AC repair             7. starts it, then completes it
+ *  2. and asks for an AC repair             7. the technician signs in, starts it,
+ *                                              reports progress and completes it (D-120)
  *  3. the demo admin signs in, finds it     8. creates the invoice and issues it
  *  4. starts the review, sends a quotation  9. records a part payment, then the rest
  *  5. the customer accepts it              10. the customer sees the job, the invoice, the payments
@@ -68,6 +75,8 @@ const REQUEST_REFERENCE = /^FF-\d{4}-\d{5}$/;
 const QUOTATION_REFERENCE = /^QT-\d{4}-\d{5}$/;
 const INVOICE_NUMBER = /^INV-\d{4}-\d{5}$/;
 const FIRST_PAYMENT = "100.00";
+const PROGRESS_UPDATE =
+  "Capacitor replaced; the outdoor fan turns again. Checking the pressures next.";
 
 const tags: string[] = [];
 test.afterEach(async () => {
@@ -232,29 +241,43 @@ test("a customer's AC repair, from the request to the paid invoice, through ever
   await expect(jobBadge(admin)).toHaveAttribute("data-status", "SCHEDULED", { timeout: 20_000 });
   await expect(card(admin, "Appointment")).toContainText(technician.name);
 
-  // ---- 7. Marks it in progress, then completed ------------------------------------------------------
-  const startJob = admin.getByRole("button", { name: "Start job", exact: true });
+  // The admin cannot start or complete the job: that is the technician's (D-120).
+  await expect(admin.getByRole("button", { name: "Start job", exact: true })).toHaveCount(0);
+
+  // ---- 7. The technician signs in, starts the job, reports progress and completes it ----------------
+  const field = await technicianPage(browser, technician.signIn, 390);
+  const tech = field.page;
+  // The assignment reached them as a notification, and the job is in their list.
+  await expect(tech.getByRole("button", { name: /unread notification/ })).toBeVisible({
+    timeout: NAVIGATION_TIMEOUT,
+  });
+  const assigned = tech.getByRole("list", { name: "Assigned jobs" });
+  await expect(assigned).toContainText(job.reference, { timeout: NAVIGATION_TIMEOUT });
+  await assigned.getByRole("link", { name: new RegExp(job.reference) }).click();
+  await expect(tech.getByRole("heading", { level: 1, name: job.reference })).toBeVisible({
+    timeout: NAVIGATION_TIMEOUT,
+  });
+  const startJob = tech.getByRole("button", { name: "Start job", exact: true });
   await expectHydrated(startJob);
   await startJob.click();
-  const start = admin.getByRole("alertdialog", { name: `Start ${job.reference}?` });
+  const start = tech.getByRole("alertdialog", { name: `Start ${job.reference}?` });
   // The visit is booked for a later day, and the dialog says so before anything happens.
   await expect(start.getByRole("note")).toContainText("later than now");
   await start.getByRole("button", { name: "Start job" }).click();
-  await expect(jobBadge(admin)).toHaveAttribute("data-status", "IN_PROGRESS", { timeout: 20_000 });
-
-  const complete = admin.getByRole("button", { name: "Complete job", exact: true });
-  await expectHydrated(complete);
-  await complete.click();
-  const completion = admin.getByRole("alertdialog", { name: `Complete ${job.reference}?` });
-  await completion.getByLabel(/Completion summary for the customer/).fill(COMPLETION_SUMMARY);
-  await completion.getByRole("button", { name: "Complete job" }).click();
-  await expect(toast(admin, `${job.reference} is complete`)).toBeVisible({
-    timeout: NAVIGATION_TIMEOUT,
+  await expect(technicianJobBadge(tech)).toHaveAttribute("data-status", "IN_PROGRESS", {
+    timeout: 20_000,
   });
-  await expect(jobBadge(admin)).toHaveAttribute("data-status", "COMPLETED", { timeout: 20_000 });
+  await writeUpdate(tech, "progress", PROGRESS_UPDATE);
+  await completeJob(tech, job.reference, COMPLETION_SUMMARY);
+  await field.close();
+
   const completed = await workOrderById(jobId);
   expect(completed.status).toBe("COMPLETED");
   expect(completed.completionNote).toBe(COMPLETION_SUMMARY);
+  // The admin sees the job finished, with the technician's update.
+  await admin.reload();
+  await expect(jobBadge(admin)).toHaveAttribute("data-status", "COMPLETED", { timeout: 20_000 });
+  await expect(card(admin, "Technician updates")).toContainText(PROGRESS_UPDATE);
 
   // ---- 8. Creates the invoice from the job and issues it --------------------------------------------
   const createInvoice = admin.getByRole("button", { name: `Create invoice for ${job.reference}` });

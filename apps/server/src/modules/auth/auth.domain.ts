@@ -72,6 +72,15 @@ export function canActAsCustomer(auth: Pick<AuthContext, "role" | "customerId">)
   return auth.role === Role.CUSTOMER && auth.customerId !== undefined;
 }
 
+/**
+ * Whether the caller may use the technician endpoints (D-120): a `TECHNICIAN` user who is still
+ * linked to a technician record. A technician whose sign-in was turned off has no session at all
+ * (an inactive user's sessions resolve to nothing), so this needs no other check.
+ */
+export function canActAsTechnician(auth: Pick<AuthContext, "role" | "technicianId">): boolean {
+  return auth.role === Role.TECHNICIAN && auth.technicianId !== undefined;
+}
+
 const DEMO_ACCOUNT_EMAILS: ReadonlySet<string> = new Set(
   DEMO_ACCOUNTS.map((account) => normalizeEmail(account.email)),
 );

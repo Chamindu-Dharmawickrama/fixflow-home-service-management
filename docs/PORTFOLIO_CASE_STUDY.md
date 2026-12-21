@@ -78,7 +78,7 @@ The demo business, _CoolBreeze Home Services_, and everything in it are fictiona
 
 There are two roles, `BUSINESS_ADMIN` and `CUSTOMER`; technicians are records, not accounts. Every protected endpoint checks the role **and** the ownership, and a record that is not yours is a `404`, not a `403`, so ids cannot be probed. Customers' scoping always comes from the session, never from an id in the request. The admin role needs the stored role and a still-listed email on every request, so revoking access takes effect at once.
 
-_Evidence:_ an authorization matrix test walks Express's router, so a route added without an access rule fails the build; it probes all 84 routes as a visitor, a customer and an admin and then bursts each abuse-prone route against its rate limit. A second test reads every customer-facing response on the demo data and searches it for dozens of internal values taken from the database.
+_Evidence:_ an authorization matrix test walks Express's router, so a route added without an access rule fails the build; it probes all 93 routes as a visitor, a customer, an admin and a technician and then bursts each abuse-prone route against its rate limit. A second test reads every customer-facing response on the demo data and searches it for dozens of internal values taken from the database.
 
 ## Money is calculated on the server, with exact arithmetic
 
@@ -133,9 +133,9 @@ The public pages use credited stock photographs (listed in the repository). The 
 - FixFlow is a **self-initiated portfolio project**, not a commissioned system. It has **no clients, no users and no business outcomes**; there are no testimonials, ratings or results, and none are implied.
 - The business, its people, addresses, phone numbers, prices and every amount are **fictional**.
 - It is a **demonstration of capability**, not production-hardened software that has served real customers. FixFlow is not accounting or tax software and processes no payments.
-- What is out of scope on purpose: multiple businesses, billing for FixFlow itself, a payment gateway or card data, technician logins, route optimisation, native apps, SMS or WhatsApp, and AI features.
+- What is out of scope on purpose: multiple businesses, billing for FixFlow itself, a payment gateway or card data, route optimisation, native apps, SMS or WhatsApp, and AI features.
 - Known limitations are listed in the [README](../README.md#known-limitations). The production demo release is not complete; real SMTP delivery has not been checked yet.
 
 ### Future enhancements (not implemented)
 
-These are ideas, not features: technician logins and a mobile job view; AI-assisted request summaries for staff review (never a binding quote); branded email templates with retries; scheduled reminders; working hours and service areas; file attachments with private access controls; reporting; multi-tenancy (which needs real architecture and security work); online payments through a reputable provider without handling card data; localisation.
+These are ideas, not features: emails and push notifications to technicians, and photos on a job; AI-assisted request summaries for staff review (never a binding quote); branded email templates with retries; scheduled reminders; working hours and service areas; file attachments with private access controls; reporting; multi-tenancy (which needs real architecture and security work); online payments through a reputable provider without handling card data; localisation.

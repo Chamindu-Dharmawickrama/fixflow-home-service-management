@@ -299,7 +299,8 @@ test.describe("adding, editing, deactivating and reactivating", () => {
       await expect(page.getByRole("button", { name: "Reactivate" })).toHaveCount(0);
 
       expect((await technicianNamed(name))?.isActive).toBe(true);
-      expect(await assignable(page)).toContain(name);
+      // Active again, but not offered for jobs until they can sign in (D-120).
+      expect(await assignable(page)).not.toContain(name);
       expect((await eventsAbout(id)).map((event) => event.action)).toEqual([
         "technician.created",
         "technician.updated",
@@ -307,6 +308,31 @@ test.describe("adding, editing, deactivating and reactivating", () => {
         "technician.activated",
       ]);
       expect(await jobsOf(id)).toEqual(jobsBefore);
+    });
+
+    await test.step("gives them sign-in access, and then they can be given jobs (D-120)", async () => {
+      await openTechnician(page, id);
+      const signIn = page.getByRole("heading", { level: 2, name: "Sign-in" });
+      await expect(signIn).toBeVisible();
+      await expect(
+        page.getByText(/has no sign-in yet, so they cannot be given jobs/),
+      ).toBeVisible();
+      const give = page.getByRole("button", { name: "Give sign-in access" });
+      await expectHydrated(give);
+      await give.click();
+      const dialog = page.getByRole("dialog", { name: `Give ${name} sign-in access` });
+      await expect(dialog).toBeVisible();
+      await dialog.getByLabel(/Sign-in email/).fill(`casey.${tag}@coolbreeze.test`);
+      await dialog.getByLabel(/Temporary password/).fill("amber kettle walks north");
+      await dialog.getByRole("button", { name: "Give access" }).click();
+      await expect(dialog).toBeHidden({ timeout: NAVIGATION_TIMEOUT });
+      await expect(page.getByText("Can sign in")).toBeVisible({ timeout: NAVIGATION_TIMEOUT });
+      await expect(page.getByRole("button", { name: "Turn off sign-in" })).toBeVisible();
+
+      expect(await assignable(page)).toContain(name);
+      expect((await eventsAbout(id)).map((event) => event.action).at(-1)).toBe(
+        "technician.access_granted",
+      );
     });
   });
 

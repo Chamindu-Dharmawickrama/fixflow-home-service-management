@@ -109,6 +109,19 @@ export const ErrorCode = {
   PAYMENT_EXCEEDS_BALANCE: "PAYMENT_EXCEEDS_BALANCE",
   /** 409 — the payment was already voided, so it cannot be voided again (BR-16). */
   PAYMENT_ALREADY_VOIDED: "PAYMENT_ALREADY_VOIDED",
+
+  // Technician sign-in and the technician area (T28, D-120)
+  /**
+   * 422 — the technician chosen for a job has no active sign-in access, so nobody could start or
+   * complete the job: only its technician progresses a job (D-120).
+   */
+  TECHNICIAN_NO_ACCESS: "TECHNICIAN_NO_ACCESS",
+  /** 403 — starting and completing a job are for the technician assigned to it, not the admin (D-120). */
+  TECHNICIAN_ONLY_ACTION: "TECHNICIAN_ONLY_ACTION",
+  /** 409 — the technician already has sign-in access; change their password or turn access on instead. */
+  TECHNICIAN_ACCESS_EXISTS: "TECHNICIAN_ACCESS_EXISTS",
+  /** 409 — the technician has no sign-in access yet, so there is nothing to change. */
+  TECHNICIAN_ACCESS_MISSING: "TECHNICIAN_ACCESS_MISSING",
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

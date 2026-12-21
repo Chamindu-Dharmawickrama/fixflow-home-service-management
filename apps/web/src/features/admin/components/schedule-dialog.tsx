@@ -393,7 +393,13 @@ function ScheduleDialogContent({
           )}
         </Field>
 
-        <Field id={FIELD_IDS.technicianId} label="Technician" required error={errors.technicianId}>
+        <Field
+          id={FIELD_IDS.technicianId}
+          label="Technician"
+          description="Only active technicians who can sign in are listed: they start and complete the job themselves."
+          required
+          error={errors.technicianId}
+        >
           {(control) => (
             <Select
               {...control}
@@ -428,8 +434,8 @@ function ScheduleDialogContent({
         ) : null}
         {technicians.lookup.status === "ready" && assignable.length === 0 ? (
           <FormAlert tone="info">
-            There are no active technicians to give this job to. Add or reactivate one under
-            Technicians first.
+            There are no technicians to give this job to. A technician must be active and able to
+            sign in: add one, reactivate one or give one sign-in access under Technicians first.
           </FormAlert>
         ) : null}
 

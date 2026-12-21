@@ -19,7 +19,11 @@ import { api } from "./test/http.js";
 
 const prisma = getTestPrisma();
 const DATABASE = databaseName("TEST_DATABASE_URL", process.env.TEST_DATABASE_URL ?? "");
-const PASSWORDS = { admin: "List query admin pass 2026!", customer: "List query customer 2026!" };
+const PASSWORDS = {
+  admin: "List query admin pass 2026!",
+  customer: "List query customer 2026!",
+  technician: "List query technician 2026!",
+};
 const NOW = new Date("2026-09-16T14:00:00.000Z");
 
 const operations: string[] = [];

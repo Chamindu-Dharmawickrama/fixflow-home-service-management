@@ -42,6 +42,7 @@ const DATABASE = databaseName("TEST_DATABASE_URL", process.env.TEST_DATABASE_URL
 const PASSWORDS: DemoPasswords = {
   admin: "Showcase admin pass 2026!",
   customer: "Showcase customer pass 2026!",
+  technician: "Showcase technician pass 2026!",
 };
 const ZONE = "America/New_York";
 

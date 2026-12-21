@@ -164,6 +164,22 @@ describe("getDemoAccounts", () => {
     expect(customer?.limits).toMatch(/password/);
   });
 
+  it("offers the demo technician when his password is configured (D-120)", () => {
+    const accounts = getDemoAccounts({
+      mode: "true",
+      adminPassword: "admin-pw-x",
+      customerPassword: "cust-pw-y",
+      technicianPassword: "tech-pw-z",
+    });
+
+    expect(accounts.map((a) => [a.id, a.email, a.password])).toEqual([
+      ["admin", "admin@demo.fixflow.test", "admin-pw-x"],
+      ["customer", "alex.morgan@example.test", "cust-pw-y"],
+      ["technician", "jordan.lee@coolbreeze.test", "tech-pw-z"],
+    ]);
+    expect(accounts[2]?.abilities.join(" ")).toMatch(/Start and complete/);
+  });
+
   it("leaves out an account whose password is not configured", () => {
     const accounts = getDemoAccounts({
       mode: "true",

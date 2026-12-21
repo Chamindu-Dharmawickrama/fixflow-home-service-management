@@ -85,9 +85,9 @@ describe("GET /admin/calendar: what it returns (FR-052)", () => {
       customerName: expect.any(String) as string,
       serviceName: "AC Repair",
       city: expect.any(String) as string,
+      // The admin's actions: starting it is Jordan's (D-120).
       availableActions: [
         WorkOrderAction.RESCHEDULE,
-        WorkOrderAction.START,
         WorkOrderAction.MARK_NEEDS_RESCHEDULING,
         WorkOrderAction.CANCEL,
       ],

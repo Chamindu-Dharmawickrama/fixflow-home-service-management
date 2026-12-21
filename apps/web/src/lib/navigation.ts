@@ -15,6 +15,7 @@ export const NAV_ICON_NAMES = [
   "layers",
   "clipboard-list",
   "mail",
+  "circle-check",
 ] as const;
 export type NavIconName = (typeof NAV_ICON_NAMES)[number];
 
@@ -67,11 +68,12 @@ export function flattenGroups(groups: readonly NavGroup[]): NavItem[] {
   return groups.flatMap((group) => [...group.items]);
 }
 
-export type NavArea = "public" | "admin" | "portal";
+export type NavArea = "public" | "admin" | "portal" | "technician";
 
 const AREA_PREFIX: Record<Exclude<NavArea, "public">, string> = {
   admin: "/app",
   portal: "/portal",
+  technician: "/technician",
 };
 
 /**

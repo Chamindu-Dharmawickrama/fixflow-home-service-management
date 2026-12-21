@@ -1,4 +1,9 @@
-import { type AdminTechnicianListItemDto, technicianState } from "@fixflow/shared";
+import {
+  type AdminTechnicianListItemDto,
+  TECHNICIAN_SIGN_IN_LABELS,
+  TechnicianSignInState,
+  technicianState,
+} from "@fixflow/shared";
 import { Mail, Phone } from "lucide-react";
 import Link from "next/link";
 
@@ -85,7 +90,17 @@ function columnsFor(timeZone: string): DataTableColumn<AdminTechnicianListItemDt
     {
       id: "status",
       header: "Status",
-      cell: (technician) => <StatusBadge kind="technician" status={technicianState(technician)} />,
+      // Whether they can sign in (D-120) goes under the status: only one who can is given jobs.
+      cell: (technician) => (
+        <span className="flex flex-col items-start gap-1">
+          <StatusBadge kind="technician" status={technicianState(technician)} />
+          {technician.signIn === TechnicianSignInState.ACTIVE ? null : (
+            <span className="text-xs text-ink-secondary">
+              {TECHNICIAN_SIGN_IN_LABELS[technician.signIn]}
+            </span>
+          )}
+        </span>
+      ),
     },
     {
       id: "upcomingJobCount",

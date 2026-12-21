@@ -31,6 +31,8 @@ export const OUTBOX_DIR = resolve(import.meta.dirname, "../../.data/e2e-outbox")
 
 /** The demo business owner is on the allowlist (D-08); so is a second admin the suite creates itself. */
 export const DEMO_ADMIN_EMAIL = "admin@demo.fixflow.test";
+/** The demo technician (D-120): signs in to the technician area as Jordan Lee. */
+export const DEMO_TECHNICIAN_EMAIL = "jordan.lee@coolbreeze.test";
 export const E2E_SECOND_ADMIN_EMAIL = "e2e.admin@coolbreeze.test";
 /**
  * An admin who is NOT one of the shared demo accounts, for the specs that change the business identity.
@@ -54,6 +56,7 @@ export function ensureRunEnvironment(): void {
   process.env.E2E_DATABASE_URL ??= DEFAULT_E2E_DATABASE_URL;
   process.env.E2E_DEMO_ADMIN_PASSWORD ??= randomPassphrase();
   process.env.E2E_DEMO_CUSTOMER_PASSWORD ??= randomPassphrase();
+  process.env.E2E_DEMO_TECHNICIAN_PASSWORD ??= randomPassphrase();
   process.env.E2E_SESSION_SECRET ??= randomBytes(32).toString("hex");
 }
 
@@ -71,6 +74,9 @@ export const credentials = {
   },
   get demoCustomerPassword(): string {
     return required("E2E_DEMO_CUSTOMER_PASSWORD");
+  },
+  get demoTechnicianPassword(): string {
+    return required("E2E_DEMO_TECHNICIAN_PASSWORD");
   },
 };
 
@@ -100,6 +106,7 @@ export function apiEnvironment(): Record<string, string> {
     UPSTASH_REDIS_REST_TOKEN: "",
     DEMO_ADMIN_PASSWORD: credentials.demoAdminPassword,
     DEMO_CUSTOMER_PASSWORD: credentials.demoCustomerPassword,
+    DEMO_TECHNICIAN_PASSWORD: credentials.demoTechnicianPassword,
     LOG_LEVEL: "warn",
   };
 }
@@ -120,6 +127,7 @@ export function webEnvironment(options: { apiUrl?: string } = {}): Record<string
     NEXT_PUBLIC_DEMO_MODE: "true",
     NEXT_PUBLIC_DEMO_ADMIN_PASSWORD: credentials.demoAdminPassword,
     NEXT_PUBLIC_DEMO_CUSTOMER_PASSWORD: credentials.demoCustomerPassword,
+    NEXT_PUBLIC_DEMO_TECHNICIAN_PASSWORD: credentials.demoTechnicianPassword,
     NEXT_PUBLIC_GOOGLE_CLIENT_ID: FAKE_GOOGLE_CLIENT_ID,
   };
 }

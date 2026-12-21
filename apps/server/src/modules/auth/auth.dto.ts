@@ -1,4 +1,10 @@
-import type { AuthCustomerDto, AuthMeDto, AuthUserDto, Role } from "@fixflow/shared";
+import type {
+  AuthCustomerDto,
+  AuthMeDto,
+  AuthTechnicianDto,
+  AuthUserDto,
+  Role,
+} from "@fixflow/shared";
 
 /** The columns the serializers read. Callers select exactly these, so nothing else leaks by accident. */
 export interface AuthUserRecord {
@@ -40,8 +46,15 @@ export function toAuthUserDto(user: AuthUserRecord): AuthUserDto {
 export function toAuthMeDto(
   user: AuthUserRecord,
   customer: { id: string; phone: string | null } | null,
+  technician: { id: string; name: string } | null = null,
 ): AuthMeDto {
   const customerDto: AuthCustomerDto | undefined =
     customer === null ? undefined : { id: customer.id, phone: customer.phone };
-  return { user: toAuthUserDto(user), ...(customerDto !== undefined && { customer: customerDto }) };
+  const technicianDto: AuthTechnicianDto | undefined =
+    technician === null ? undefined : { id: technician.id, name: technician.name };
+  return {
+    user: toAuthUserDto(user),
+    ...(customerDto !== undefined && { customer: customerDto }),
+    ...(technicianDto !== undefined && { technician: technicianDto }),
+  };
 }

@@ -23,6 +23,7 @@ const SHARED_ENUM_NAMES = [
   "Role",
   "ServiceRequestStatus",
   "WorkOrderStatus",
+  "WorkOrderUpdateKind",
 ] as const;
 
 type EnumObject = Readonly<Record<string, string>>;

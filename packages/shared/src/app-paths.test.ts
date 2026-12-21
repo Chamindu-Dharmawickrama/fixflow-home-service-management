@@ -12,6 +12,8 @@ describe("isSafeAppPath", () => {
     "/app/requests?status=SUBMITTED&page=2",
     "/portal/invoices#payments",
     "/app/customers/some%20name",
+    "/technician",
+    "/technician/jobs/0b6c1e0e-6f1a-4b0e-9f1d-2d9d3a7c9a11",
   ])("accepts %s", (path) => {
     expect(isSafeAppPath(path)).toBe(true);
   });
@@ -36,6 +38,7 @@ describe("isSafeAppPath", () => {
     ["the home page", "/"],
     ["a look-alike area", "/application/requests"],
     ["a look-alike portal", "/portals"],
+    ["a look-alike technician area", "/technicians/jobs"],
     ["an empty string", ""],
     ["a path that is too long", `/app/${"a".repeat(400)}`],
   ])("rejects %s", (_name, path) => {

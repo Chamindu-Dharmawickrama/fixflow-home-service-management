@@ -32,10 +32,12 @@ import {
  * - `GET /work-orders/conflicts` is the read-only pre-check the scheduling dialog runs;
  * - `PATCH /work-orders/:id/schedule` schedules or reschedules a job with a technician;
  * - `GET /calendar` reads the visits in a range of business days, and the jobs waiting for a time (T19);
- * - `POST /work-orders/:id/transitions` starts, completes, cancels or marks a job as needing a new
- *   time (T18), with the notes and reasons each needs. The answer carries `meta.startedBeforeSchedule`.
+ * - `POST /work-orders/:id/transitions` cancels a job or marks it as needing a new time (T18), with
+ *   the reason each needs. Starting and completing a job are the technician's (D-120): here they are
+ *   `403 TECHNICIAN_ONLY_ACTION`, and the technician sends them to `/technician/jobs/:id/transitions`.
  *
- * Every endpoint is admin-only (a customer gets `403`, and an admin who has left the allowlist too).
+ * Every endpoint is admin-only (a customer or a technician gets `403`, and an admin who has left the
+ * allowlist too).
  * The role check is on each route and not on the router, because this router shares the `/admin`
  * prefix with other modules' routers. The customer's own view of a job is `work-orders.customer.routes.ts`.
  */

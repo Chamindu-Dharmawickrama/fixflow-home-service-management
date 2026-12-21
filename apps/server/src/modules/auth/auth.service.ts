@@ -80,11 +80,11 @@ function invalidResetTokenError(): AppError {
   return new AppError(400, ErrorCode.INVALID_RESET_TOKEN, INVALID_RESET_TOKEN_MESSAGE);
 }
 
-function demoAccountLockedError(): AppError {
+export function demoAccountLockedError(): AppError {
   return new AppError(403, ErrorCode.DEMO_ACCOUNT_LOCKED, DEMO_LOCKED_MESSAGE);
 }
 
-function isDemoLocked(deps: Pick<AuthServiceDeps, "config">, email: string): boolean {
+export function isDemoLocked(deps: Pick<AuthServiceDeps, "config">, email: string): boolean {
   return deps.config.auth.demoMode && isDemoAccountEmail(email);
 }
 
@@ -551,16 +551,21 @@ export async function signOut(deps: AuthServiceDeps, token: string | undefined):
 /**
  * The signed-in person (`GET /auth/me`). An admin whose email has left `ADMIN_EMAILS` still has a
  * valid session but no access: they get 403 here too, so the web app shows "no access" rather than
- * an admin area whose every call would fail (D-08).
+ * an admin area whose every call would fail (D-08). A technician user who is no longer linked to a
+ * technician record has nothing to work on and gets the same 403 (D-120).
  */
 export async function getCurrentUser(deps: AuthServiceDeps, auth: AuthContext): Promise<AuthMeDto> {
   // Side by side, not as a nested select: Prisma would read the customer record only after the
   // user, one more round trip on every page a signed-in person opens (D-118).
-  const [user, customerProfile] = await Promise.all([
+  const [user, customerProfile, technician] = await Promise.all([
     deps.prisma.user.findUniqueOrThrow({ where: { id: auth.userId }, select: AUTH_USER_SELECT }),
     deps.prisma.customerProfile.findUnique({
       where: { userId: auth.userId },
       select: { id: true, phone: true },
+    }),
+    deps.prisma.technician.findUnique({
+      where: { userId: auth.userId },
+      select: { id: true, name: true },
     }),
   ]);
   if (
@@ -573,5 +578,8 @@ export async function getCurrentUser(deps: AuthServiceDeps, auth: AuthContext): 
       "This account no longer has administrator access.",
     );
   }
-  return toAuthMeDto(user, customerProfile);
+  if (user.role === Role.TECHNICIAN && technician === null) {
+    throw new AppError(403, ErrorCode.FORBIDDEN, "This account is not linked to a technician.");
+  }
+  return toAuthMeDto(user, customerProfile, technician);
 }

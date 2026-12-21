@@ -31,6 +31,7 @@ const DATABASE = databaseName("TEST_DATABASE_URL", process.env.TEST_DATABASE_URL
 const PASSWORDS = {
   admin: "Leak test admin pass 2026!",
   customer: "Leak test customer pass 2026!",
+  technician: "Leak test technician pass 2026!",
 };
 /** A Wednesday, mid-morning in New York, so the showcase has visits behind and ahead of it. */
 const NOW = new Date("2026-09-16T14:00:00.000Z");

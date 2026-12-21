@@ -5,7 +5,7 @@
  * deployment. They are fictional accounts on a public portfolio demo, never real people.
  */
 export interface DemoAccountOption {
-  id: "admin" | "customer";
+  id: "admin" | "customer" | "technician";
   name: string;
   roleLabel: string;
   email: string;
@@ -24,6 +24,8 @@ export interface DemoAccountSettings {
   adminPassword: string | undefined;
   /** `NEXT_PUBLIC_DEMO_CUSTOMER_PASSWORD`. */
   customerPassword: string | undefined;
+  /** `NEXT_PUBLIC_DEMO_TECHNICIAN_PASSWORD` (D-120). */
+  technicianPassword?: string | undefined;
 }
 
 /** The settings from the environment. Next.js inlines each `NEXT_PUBLIC_` variable where it is named literally. */
@@ -32,6 +34,7 @@ export function demoAccountSettingsFromEnv(): DemoAccountSettings {
     mode: process.env.NEXT_PUBLIC_DEMO_MODE,
     adminPassword: process.env.NEXT_PUBLIC_DEMO_ADMIN_PASSWORD,
     customerPassword: process.env.NEXT_PUBLIC_DEMO_CUSTOMER_PASSWORD,
+    technicianPassword: process.env.NEXT_PUBLIC_DEMO_TECHNICIAN_PASSWORD,
   };
 }
 
@@ -52,8 +55,8 @@ export function getDemoAccounts(
       password: settings.adminPassword,
       description: "Runs CoolBreeze Home Services: requests, quotations, jobs and invoices.",
       abilities: [
-        "Review requests, send quotations and schedule jobs",
-        "Complete jobs, issue invoices and record payments",
+        "Review requests, send quotations and schedule jobs with technicians",
+        "Issue invoices for completed jobs and record payments",
         "See the dashboard and download lists as CSV",
       ],
       limits:
@@ -72,6 +75,22 @@ export function getDemoAccounts(
         "Send a service request",
         "Accept or decline a quotation",
         "Follow jobs, invoices and payments",
+      ],
+      limits: "Cannot change its password.",
+    });
+  }
+  if (settings.technicianPassword) {
+    accounts.push({
+      id: "technician",
+      name: "Jordan Lee",
+      roleLabel: "Technician",
+      email: "jordan.lee@coolbreeze.test",
+      password: settings.technicianPassword,
+      description: "A CoolBreeze technician who does the work the business books with him.",
+      abilities: [
+        "See the jobs assigned to him and his finished work",
+        "Start and complete his jobs",
+        "Write progress updates and report issues",
       ],
       limits: "Cannot change its password.",
     });

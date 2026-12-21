@@ -36,6 +36,10 @@ export const RATE_LIMITS = {
   // request, so only a script or a stolen session comes near it.
   customerWrite: { limit: 30, windowSeconds: 60 },
 
+  // The technician area (T28, D-120). Counted per signed-in technician: starting, completing and
+  // writing updates on their own jobs is a few requests an hour, so only a script comes near it.
+  technicianWrite: { limit: 30, windowSeconds: 60 },
+
   // Service requests (T11). Counted per signed-in customer, and a repeated submission counts too:
   // ten requests an hour is far more than a household makes and little enough to stop a script
   // from filling the business's queue.

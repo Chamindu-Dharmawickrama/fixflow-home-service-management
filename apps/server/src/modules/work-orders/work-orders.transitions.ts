@@ -45,6 +45,10 @@ export interface LockedTechnician {
   id: string;
   name: string;
   isActive: boolean;
+  /** Their `TECHNICIAN` user, or `null` when they have no sign-in (D-120). */
+  userId: string | null;
+  /** Their sign-in is turned on. `false` when they have none. */
+  canSignIn: boolean;
 }
 
 /**
@@ -55,10 +59,31 @@ export interface LockedTechnician {
  * technician.
  */
 export async function lockTechnician(tx: DbClient, id: string): Promise<LockedTechnician | null> {
-  const rows = await tx.$queryRaw<{ id: string; name: string; is_active: boolean }[]>`
-    SELECT id, name, is_active FROM technicians WHERE id = ${id}::uuid FOR UPDATE`;
+  // Only the technician's row is locked (`FOR UPDATE OF t`); their user is read alongside it.
+  const rows = await tx.$queryRaw<
+    {
+      id: string;
+      name: string;
+      is_active: boolean;
+      user_id: string | null;
+      user_active: boolean | null;
+    }[]
+  >`
+    SELECT t.id, t.name, t.is_active, t.user_id, u.is_active AS user_active
+      FROM technicians t
+      LEFT JOIN users u ON u.id = t.user_id
+     WHERE t.id = ${id}::uuid
+       FOR UPDATE OF t`;
   const row = rows[0];
-  return row === undefined ? null : { id: row.id, name: row.name, isActive: row.is_active };
+  return row === undefined
+    ? null
+    : {
+        id: row.id,
+        name: row.name,
+        isActive: row.is_active,
+        userId: row.user_id,
+        canSignIn: row.user_id !== null && row.user_active === true,
+      };
 }
 
 export interface WorkOrderTransitionInput {

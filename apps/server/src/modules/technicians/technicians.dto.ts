@@ -4,6 +4,7 @@ import {
   type AssignableTechnicianDto,
   isTechnicianColor,
   TECHNICIAN_COLORS,
+  type TechnicianAccessDto,
   type TechnicianAssignmentDto,
   type TechnicianAvailabilityDayDto,
   type TechnicianColor,
@@ -11,7 +12,28 @@ import {
 } from "@fixflow/shared";
 
 import type { Technician } from "../../generated/prisma/client.js";
-import { availableActions } from "./technicians.domain.js";
+import { availableActions, signInStateOf } from "./technicians.domain.js";
+
+/** What every technician read selects of their sign-in (D-120): never the password hash. */
+export const TECHNICIAN_ACCESS_SELECT = {
+  user: { select: { email: true, isActive: true, lastSignInAt: true, createdAt: true } },
+} as const;
+
+/** A technician row with their sign-in, as the reads select it. */
+export type TechnicianWithAccess = Technician & {
+  user: { email: string; isActive: boolean; lastSignInAt: Date | null; createdAt: Date } | null;
+};
+
+function toAccessDto(user: TechnicianWithAccess["user"]): TechnicianAccessDto | null {
+  return user === null
+    ? null
+    : {
+        email: user.email,
+        isActive: user.isActive,
+        lastSignInAt: user.lastSignInAt?.toISOString() ?? null,
+        createdAt: user.createdAt.toISOString(),
+      };
+}
 
 /**
  * Serializers for technician resources. Every shape here is the admin's: a technician's internal
@@ -34,9 +56,10 @@ export interface UpcomingSummary {
 }
 
 export function toTechnicianListItem(
-  row: Technician,
+  row: TechnicianWithAccess,
   upcoming: UpcomingSummary,
 ): AdminTechnicianListItemDto {
+  const signIn = signInStateOf(row.user);
   return {
     id: row.id,
     name: row.name,
@@ -45,6 +68,7 @@ export function toTechnicianListItem(
     specialties: [...row.specialties],
     calendarColor: colorOf(row.calendarColor),
     isActive: row.isActive,
+    signIn,
     upcomingJobCount: upcoming.count,
     nextJob:
       upcoming.next === null
@@ -54,7 +78,7 @@ export function toTechnicianListItem(
             reference: upcoming.next.reference,
             scheduledStart: upcoming.next.scheduledStart.toISOString(),
           },
-    availableActions: availableActions(row.isActive),
+    availableActions: availableActions(row.isActive, signIn),
   };
 }
 
@@ -83,7 +107,7 @@ export function toAssignmentDto(row: AssignmentRow): TechnicianAssignmentDto {
 
 /** `assignments` are the upcoming ones, soonest first; the count and the next job follow from them. */
 export function toAdminTechnicianDto(
-  row: Technician,
+  row: TechnicianWithAccess,
   assignments: readonly AssignmentRow[],
   availability: TechnicianAvailabilityDayDto[],
 ): AdminTechnicianDto {
@@ -94,6 +118,7 @@ export function toAdminTechnicianDto(
       next: next === undefined ? null : next,
     }),
     notes: row.notes,
+    access: toAccessDto(row.user),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     upcomingAssignments: assignments.map(toAssignmentDto),

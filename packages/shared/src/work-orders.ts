@@ -1,6 +1,6 @@
 import type { AdminTimelineEventDto, CustomerTimelineEventDto } from "./activity.js";
 import type { PaginatedResponse } from "./api.js";
-import { WorkOrderStatus } from "./enums.js";
+import { WorkOrderStatus, WorkOrderUpdateKind } from "./enums.js";
 import type { CustomerJobInvoiceLinkDto, JobInvoiceLinkDto } from "./invoices.js";
 import { LIMITS } from "./limits.js";
 import type { QuotationLineDto } from "./quotations.js";
@@ -80,7 +80,7 @@ export type WorkOrderAction = (typeof WorkOrderAction)[keyof typeof WorkOrderAct
 /** The actions that move a job from one status to another: every action except `CREATE_INVOICE`. */
 export type WorkOrderStatusAction = Exclude<WorkOrderAction, typeof WorkOrderAction.CREATE_INVOICE>;
 
-/** The actions the transitions endpoint performs: the four that change a job's status (D-24). */
+/** The four actions that change a job's status without giving it a time (D-24). */
 export const WORK_ORDER_TRANSITION_ACTIONS = [
   WorkOrderAction.START,
   WorkOrderAction.MARK_NEEDS_RESCHEDULING,
@@ -88,6 +88,23 @@ export const WORK_ORDER_TRANSITION_ACTIONS = [
   WorkOrderAction.CANCEL,
 ] as const;
 export type WorkOrderTransitionAction = (typeof WORK_ORDER_TRANSITION_ACTIONS)[number];
+
+/**
+ * Who may take each of them (D-120). Progress is the technician's: only the technician assigned to a
+ * job starts and completes it (`POST /technician/jobs/:id/transitions`). Taking a job off the
+ * calendar is the business's (`POST /admin/work-orders/:id/transitions`).
+ */
+export const TECHNICIAN_TRANSITION_ACTIONS = [
+  WorkOrderAction.START,
+  WorkOrderAction.COMPLETE,
+] as const;
+export type TechnicianTransitionAction = (typeof TECHNICIAN_TRANSITION_ACTIONS)[number];
+
+export const ADMIN_TRANSITION_ACTIONS = [
+  WorkOrderAction.MARK_NEEDS_RESCHEDULING,
+  WorkOrderAction.CANCEL,
+] as const;
+export type AdminTransitionAction = (typeof ADMIN_TRANSITION_ACTIONS)[number];
 
 /**
  * The limits on what an admin writes when a job moves on. The completion note is read by the
@@ -213,6 +230,38 @@ export interface AdminWorkOrderTechnicianDto extends WorkOrderTechnicianRefDto {
   phone: string | null;
   email: string | null;
   isActive: boolean;
+  /**
+   * The technician can sign in now (D-120). Only they can start and complete the job, so a job whose
+   * technician cannot is stuck until it is reassigned or their access is turned back on.
+   */
+  canSignIn: boolean;
+}
+
+// ---- Technician updates (D-120) -------------------------------------------------------------------
+
+/** The limits on what a technician writes in a progress update or an issue report. */
+export const WORK_ORDER_UPDATE_RULES = {
+  message: { minLength: 5, maxLength: 1000 },
+} as const;
+
+/** What each kind of update is called on the screens. */
+export const WORK_ORDER_UPDATE_KIND_LABELS = {
+  [WorkOrderUpdateKind.PROGRESS]: "Progress update",
+  [WorkOrderUpdateKind.ISSUE]: "Issue reported",
+} as const satisfies Record<WorkOrderUpdateKind, string>;
+
+/**
+ * A technician's note on a job: a progress update or an issue report. Staff-only: the business and
+ * the technician read these, a customer never does (D-120).
+ */
+export interface WorkOrderUpdateDto {
+  id: string;
+  kind: WorkOrderUpdateKind;
+  message: string;
+  /** Who wrote it: the technician's name as their account has it. */
+  author: { name: string };
+  /** ISO 8601 instant. */
+  createdAt: string;
 }
 
 /** The customer behind a job, with what the business needs to reach them. */
@@ -281,7 +330,14 @@ export interface AdminWorkOrderDto {
   updatedAt: string;
   /** The history with internal summaries and the staff who acted, oldest first. */
   timeline: AdminTimelineEventDto[];
-  /** What the admin may do now, the most likely next step first (D-43). */
+  /** The technician's progress updates and issue reports, newest first (D-120). */
+  updates: WorkOrderUpdateDto[];
+  /** How many of `updates` are issue reports. */
+  issueCount: number;
+  /**
+   * What the admin may do now, the most likely next step first (D-43). Starting and completing are
+   * never here: they are the technician's (D-120).
+   */
   availableActions: WorkOrderAction[];
 }
 
@@ -318,7 +374,7 @@ export interface SchedulingConflictDto {
 export type SchedulingConflictsResponse = { data: SchedulingConflictDto[] };
 
 /**
- * `POST /admin/work-orders/:id/transitions` (FR-055, D-24). Which fields go with which action:
+ * A change of a job's status (FR-055, D-24). Which fields go with which action:
  *
  * | action | needs | may also carry |
  * |---|---|---|
@@ -329,6 +385,9 @@ export type SchedulingConflictsResponse = { data: SchedulingConflictDto[] };
  *
  * A field that does not belong to the action is refused (`422`). The reasons and the internal note
  * stay with the business; the customer reads the completion note and the optional message only.
+ * The admin sends `MARK_NEEDS_RESCHEDULING` and `CANCEL` to `POST /admin/work-orders/:id/transitions`
+ * (`START` and `COMPLETE` there are `403 TECHNICIAN_ONLY_ACTION`); the technician sends `START` and
+ * `COMPLETE` to `POST /technician/jobs/:id/transitions` (D-120).
  */
 export interface TransitionWorkOrderBody {
   action: WorkOrderTransitionAction;
@@ -429,4 +488,126 @@ export interface CustomerWorkOrderDto extends CustomerWorkOrderListItemDto {
   invoice: CustomerJobInvoiceLinkDto | null;
   /** What happened to the job, written for the customer, oldest first. */
   timeline: CustomerTimelineEventDto[];
+}
+
+// ---- The technician's view (T28, D-120) -------------------------------------------------------
+
+/**
+ * A job as the technician assigned to it sees it. They need to find the place, reach the customer
+ * and know the work agreed, so the shape carries the customer's name and phone number, the address
+ * with its access notes, the scope and the agreed lines **without prices**. It has no customer
+ * email, no money, no internal request notes and no other technician's work. A technician only ever
+ * reads a job whose technician is them; any other id is `404`.
+ */
+
+/** What the technician can do to their job now. The server lists these; the screen offers nothing else. */
+export const TechnicianJobAction = {
+  START: "START",
+  ADD_PROGRESS: "ADD_PROGRESS",
+  REPORT_ISSUE: "REPORT_ISSUE",
+  COMPLETE: "COMPLETE",
+} as const;
+export type TechnicianJobAction = (typeof TechnicianJobAction)[keyof typeof TechnicianJobAction];
+
+/**
+ * The two lists of the technician area: `assigned` holds the jobs booked with them that are not
+ * finished (scheduled or in progress, soonest first); `completed` the ones they finished, most
+ * recent first.
+ */
+export const TECHNICIAN_JOB_VIEWS = ["assigned", "completed"] as const;
+export type TechnicianJobView = (typeof TECHNICIAN_JOB_VIEWS)[number];
+
+/** The statuses each list holds. */
+export const TECHNICIAN_JOB_VIEW_STATUSES: Readonly<
+  Record<TechnicianJobView, readonly WorkOrderStatus[]>
+> = {
+  assigned: [WorkOrderStatus.SCHEDULED, WorkOrderStatus.IN_PROGRESS],
+  completed: [WorkOrderStatus.COMPLETED],
+};
+
+/** One card of the technician's job lists. */
+export interface TechnicianJobListItemDto {
+  id: string;
+  /** `JOB-YYYY-NNNNN`. */
+  reference: string;
+  status: WorkOrderStatus;
+  statusLabel: string;
+  serviceName: string;
+  customerName: string;
+  /** The city of the service address. */
+  city: string;
+  /** ISO 8601 instants. */
+  scheduledStart: string | null;
+  scheduledEnd: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  /** How many issues the technician has reported on it. */
+  issueCount: number;
+}
+
+/** `GET /technician/jobs?view=…`: the standard list envelope plus how many jobs each list holds. */
+export interface TechnicianJobListResponse extends PaginatedResponse<TechnicianJobListItemDto> {
+  meta: { counts: Record<TechnicianJobView, number> };
+}
+
+/** The customer of a job, as its technician sees them: enough to find them, nothing more. */
+export interface TechnicianJobCustomerDto {
+  name: string;
+  /** `null` when the customer gave none. */
+  phone: string | null;
+}
+
+/** `GET /technician/jobs/:id`: one of the technician's jobs in full. */
+export interface TechnicianJobDto {
+  id: string;
+  reference: string;
+  status: WorkOrderStatus;
+  statusLabel: string;
+  serviceName: string;
+  /** What the job is for: the customer's description and the agreed work. */
+  scopeDescription: string;
+  /** The agreed work, one line each, as the accepted quotation had it, without prices. */
+  agreedWork: string[];
+  scheduledStart: string | null;
+  scheduledEnd: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  /** What the customer reads about the finished work; `null` until the job is completed. */
+  completionNote: string | null;
+  /** The note for the business the technician wrote when completing it; never shown to the customer. */
+  internalCompletionNote: string | null;
+  customer: TechnicianJobCustomerDto;
+  /** The service address with its access notes. */
+  address: RequestAddressDto;
+  /** Their progress updates and issue reports, newest first. */
+  updates: WorkOrderUpdateDto[];
+  /** What the technician may do now (D-43). */
+  availableActions: TechnicianJobAction[];
+}
+
+/**
+ * `POST /technician/jobs/:id/transitions`: start the job, or complete it with a summary the customer
+ * reads and an optional note for the business. The same rules as {@link TransitionWorkOrderBody}.
+ */
+export interface TechnicianTransitionBody {
+  action: TechnicianTransitionAction;
+  /** The status the screen showed. A different current status is `409 STALE_STATE` (D-46). */
+  expectedStatus: WorkOrderStatus;
+  completionNote?: string;
+  internalNote?: string;
+}
+
+/** The answer to a technician's transition: the job as they now see it. */
+export interface TechnicianTransitionResponse {
+  data: TechnicianJobDto;
+  meta: { startedBeforeSchedule: boolean };
+}
+
+/**
+ * `POST /technician/jobs/:id/updates`: a progress update (on a job under way) or an issue report (on
+ * a scheduled job or one under way). An issue is sent to every admin as a notification.
+ */
+export interface CreateWorkOrderUpdateBody {
+  kind: WorkOrderUpdateKind;
+  message: string;
 }

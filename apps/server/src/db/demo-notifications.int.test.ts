@@ -6,7 +6,11 @@ import { seedDemoNotifications } from "./demo-notifications.js";
 import { seedBaseData } from "./seed.js";
 
 const prisma = getTestPrisma();
-const PASSWORDS = { admin: "test-admin-password-1", customer: "test-customer-password-1" };
+const PASSWORDS = {
+  admin: "test-admin-password-1",
+  customer: "test-customer-password-1",
+  technician: "test-technician-password-1",
+};
 
 beforeEach(async () => {
   await resetDatabase(prisma);

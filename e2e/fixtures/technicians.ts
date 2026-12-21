@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto";
 
 import type { Prisma } from "../../apps/server/src/generated/prisma/client.js";
+import { hashPassword } from "../../apps/server/src/lib/password.js";
 import { createTechnician } from "../../apps/server/src/test/fixtures.js";
-import { withDatabase } from "./accounts.js";
+import { newPassphrase, withDatabase } from "./accounts.js";
 import { createJobFor, type InsertedJob } from "./customers.js";
 
 /**
@@ -19,7 +20,11 @@ export function newTechnicianTag(): string {
   return randomBytes(4).toString("hex");
 }
 
-/** Inserts an active technician whose name contains `tag`. */
+/**
+ * Inserts an active technician whose name contains `tag`. Like every fixture technician they have a
+ * sign-in (a placeholder password nobody knows), because only a technician who can sign in can be
+ * given a job (D-120).
+ */
 export async function insertTechnician(
   tag: string,
   overrides: Partial<Prisma.TechnicianUncheckedCreateInput> = {},
@@ -27,6 +32,26 @@ export async function insertTechnician(
   return withDatabase((prisma) =>
     createTechnician(prisma, { name: `Casey Brooks ${tag}`, ...overrides }),
   );
+}
+
+/**
+ * Inserts an active technician whose name contains `tag`, with a sign-in someone can use: a real
+ * email and password, for the specs where the technician signs in and works the job (D-120).
+ */
+export async function insertSigningInTechnician(
+  tag: string,
+  overrides: Partial<Prisma.TechnicianUncheckedCreateInput> = {},
+) {
+  const signIn = { email: `technician.${tag}@coolbreeze.test`, password: newPassphrase() };
+  const passwordHash = await hashPassword(signIn.password);
+  const technician = await withDatabase((prisma) =>
+    createTechnician(
+      prisma,
+      { name: `Casey Brooks ${tag}`, ...overrides },
+      { signIn: "active", signInEmail: signIn.email, passwordHash },
+    ),
+  );
+  return { ...technician, signIn };
 }
 
 /** The technician with exactly this name, as stored. */
@@ -84,14 +109,22 @@ export async function deleteTechniciansTagged(tag: string): Promise<number> {
   return withDatabase(async (prisma) => {
     const found = await prisma.technician.findMany({
       where: { name: { contains: tag } },
-      select: { id: true },
+      select: { id: true, userId: true },
     });
     const ids = found.map((technician) => technician.id);
+    const userIds = found.flatMap((technician) =>
+      technician.userId === null ? [] : [technician.userId],
+    );
     await prisma.workOrder.updateMany({
       where: { technicianId: { in: ids } },
       data: { technicianId: null },
     });
     const result = await prisma.technician.deleteMany({ where: { id: { in: ids } } });
+    // Their sign-in accounts too (D-120). One that wrote something stays, like any author.
+    await prisma.notification.deleteMany({ where: { recipientUserId: { in: userIds } } });
+    await prisma.user
+      .deleteMany({ where: { id: { in: userIds }, role: "TECHNICIAN" } })
+      .catch(() => undefined);
     return result.count;
   });
 }

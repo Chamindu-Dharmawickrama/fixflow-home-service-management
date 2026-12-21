@@ -246,7 +246,10 @@ describe("creating a technician", () => {
       upcomingJobCount: 0,
       nextJob: null,
       upcomingAssignments: [],
-      availableActions: ["EDIT", "DEACTIVATE"],
+      // A new technician has no sign-in until the admin gives them one (D-120).
+      signIn: "NONE",
+      access: null,
+      availableActions: ["EDIT", "DEACTIVATE", "GRANT_ACCESS"],
     });
     const stored = await prisma.technician.findUniqueOrThrow({
       where: { id: dataOf(response).id },
@@ -570,7 +573,7 @@ describe("deactivating and reactivating", () => {
     expect(dataOf(response)).toMatchObject({
       id: jordan.id,
       isActive: false,
-      availableActions: ["EDIT", "ACTIVATE"],
+      availableActions: ["EDIT", "ACTIVATE", "GRANT_ACCESS"],
     });
     expect(await prisma.technician.findUniqueOrThrow({ where: { id: jordan.id } })).toMatchObject({
       isActive: false,
@@ -598,7 +601,7 @@ describe("deactivating and reactivating", () => {
 
     expect(dataOf(response)).toMatchObject({
       isActive: true,
-      availableActions: ["EDIT", "DEACTIVATE"],
+      availableActions: ["EDIT", "DEACTIVATE", "GRANT_ACCESS"],
     });
     const event = (await eventsFor(jordan.id)).at(-1);
     expect(event).toMatchObject({
@@ -766,7 +769,17 @@ describe("the assignable technicians (FR-061)", () => {
   it("follows a deactivation and a reactivation at once", async () => {
     const w = await world();
     const jordan = await created(w, { name: "Jordan Lee" });
-    await created(w, { name: "Sam Okafor" });
+    const sam = await created(w, { name: "Sam Okafor" });
+    // Only a technician who can sign in is assignable (D-120): give both access first.
+    for (const [technician, email] of [
+      [jordan, "jordan@tech.example.test"],
+      [sam, "sam@tech.example.test"],
+    ] as const) {
+      const response = await api(w.app)
+        .post(`${one(technician.id)}/access`, { cookie: w.adminCookie })
+        .send({ email, password: "violet teapot sails home" });
+      expect(response.status).toBe(201);
+    }
     expect((await assignable(w)).map((technician) => technician.name)).toEqual([
       "Jordan Lee",
       "Sam Okafor",
@@ -832,9 +845,10 @@ describe("the list", () => {
       specialties: ["Air conditioning", "Heat pumps"],
       calendarColor: "blue",
       isActive: true,
+      signIn: "ACTIVE",
       upcomingJobCount: 0,
       nextJob: null,
-      availableActions: ["EDIT", "DEACTIVATE"],
+      availableActions: ["EDIT", "DEACTIVATE", "SET_PASSWORD", "DISABLE_ACCESS"],
     });
   });
 
@@ -1297,6 +1311,7 @@ describe("reading one technician", () => {
 
     expect(response.status).toBe(200);
     expect(Object.keys(dataOf(response)).sort()).toEqual([
+      "access",
       "availability",
       "availableActions",
       "calendarColor",
@@ -1308,6 +1323,7 @@ describe("reading one technician", () => {
       "nextJob",
       "notes",
       "phone",
+      "signIn",
       "specialties",
       "upcomingAssignments",
       "upcomingJobCount",

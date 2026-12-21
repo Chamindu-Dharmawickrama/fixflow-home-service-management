@@ -45,7 +45,11 @@ export function visit(
     city: "Brooklyn",
     availableActions:
       status === WorkOrderStatus.SCHEDULED
-        ? [WorkOrderAction.RESCHEDULE, WorkOrderAction.START, WorkOrderAction.CANCEL]
+        ? [
+            WorkOrderAction.RESCHEDULE,
+            WorkOrderAction.MARK_NEEDS_RESCHEDULING,
+            WorkOrderAction.CANCEL,
+          ]
         : [],
     ...rest,
   };

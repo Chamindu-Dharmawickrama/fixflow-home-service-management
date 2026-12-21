@@ -4,7 +4,12 @@ import type { AppDeps } from "../../deps.js";
 import { forbidden, notFound, unauthorized } from "../../lib/errors.js";
 import { clientIp, rateLimitByName } from "../../middleware/rate-limit.js";
 import { clearSessionCookie, readSessionToken, setSessionCookie } from "./auth.cookie.js";
-import { canActAsAdmin, canActAsCustomer, isDemoAccountEmail } from "./auth.domain.js";
+import {
+  canActAsAdmin,
+  canActAsCustomer,
+  canActAsTechnician,
+  isDemoAccountEmail,
+} from "./auth.domain.js";
 import type { AuthContext } from "./auth.types.js";
 import { resolveSession } from "./session.service.js";
 
@@ -25,6 +30,8 @@ export interface AuthMiddleware {
   requireCustomer: RequestHandler;
   /** `requireAuth`, then 403 unless the caller is an admin who is still on the allowlist. */
   requireAdmin: RequestHandler;
+  /** `requireAuth`, then 403 unless the caller is a technician linked to a technician record (D-120). */
+  requireTechnician: RequestHandler;
 }
 
 /**
@@ -141,5 +148,13 @@ export function createAuthMiddleware(deps: AuthDeps): AuthMiddleware {
     next();
   };
 
-  return { requireAuth, requireCustomer, requireAdmin };
+  const requireTechnician: RequestHandler = async (req, res, next) => {
+    const auth = await authenticate(req, res);
+    if (!canActAsTechnician(auth)) {
+      throw forbidden();
+    }
+    next();
+  };
+
+  return { requireAuth, requireCustomer, requireAdmin, requireTechnician };
 }

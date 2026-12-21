@@ -26,12 +26,21 @@ export interface SeedSummary {
 }
 
 function passwordFor(account: DemoAccount, passwords: DemoPasswords): string {
-  return account.passwordVariable === "DEMO_ADMIN_PASSWORD" ? passwords.admin : passwords.customer;
+  switch (account.passwordVariable) {
+    case "DEMO_ADMIN_PASSWORD":
+      return passwords.admin;
+    case "DEMO_CUSTOMER_PASSWORD":
+      return passwords.customer;
+    case "DEMO_TECHNICIAN_PASSWORD":
+      return passwords.technician;
+  }
 }
 
 /**
- * Loads the base demo data: business settings, the five services, the three demo accounts (with
- * customer profiles and one address each) and three technicians. It can run any number of times:
+ * Loads the base demo data: business settings, the five services, the four demo accounts (the
+ * admin, two customers with a profile and one address each, and the technician Jordan Lee, D-120)
+ * and three technicians. The demo technician account is linked to Jordan Lee's record, so it signs
+ * in to the technician area; the other two technicians have no sign-in until an admin gives them one. It can run any number of times:
  * every record is looked up by its natural key (the settings id, the service slug, the user's
  * email, the address label, the technician's name) and created only if it is missing.
  *
@@ -165,6 +174,25 @@ export async function seedBaseData(
     } else {
       summary.technicians.existing += 1;
     }
+  }
+
+  // The demo technician accounts sign in as their technician (D-120). A record that is already
+  // linked (to this account or, after an admin's change, another) is left alone.
+  for (const account of DEMO_ACCOUNTS) {
+    if (account.role !== "TECHNICIAN" || account.technicianName === undefined) {
+      continue;
+    }
+    const user = await prisma.user.findUniqueOrThrow({
+      where: { email: account.email },
+      select: { id: true, technician: { select: { id: true } } },
+    });
+    if (user.technician !== null) {
+      continue;
+    }
+    await prisma.technician.updateMany({
+      where: { name: account.technicianName, userId: null },
+      data: { userId: user.id },
+    });
   }
 
   return summary;

@@ -23,52 +23,38 @@ export const JOB_ACTION_LABELS: Readonly<Record<WorkOrderAction, string>> = {
   [WorkOrderAction.CREATE_INVOICE]: "Create invoice",
 };
 
-/** The actions the main button can be, in the order of preference: the one that moves the job on. */
+/**
+ * The actions the main button can be, in the order of preference. Starting and completing a job
+ * are the technician's (D-120), so the admin's main button gives a job its time.
+ */
 const PRIMARY_ORDER: readonly WorkOrderAction[] = [
-  WorkOrderAction.START,
-  WorkOrderAction.COMPLETE,
   WorkOrderAction.SCHEDULE,
   WorkOrderAction.RESCHEDULE,
 ];
 
-/** The actions the lifecycle dialogs perform: they move the job's status (the rest is the schedule dialog's). */
+/** The actions the admin's lifecycle dialogs perform: taking a job off the calendar (D-120). */
 export type LifecycleAction =
-  | typeof WorkOrderAction.START
-  | typeof WorkOrderAction.COMPLETE
-  | typeof WorkOrderAction.MARK_NEEDS_RESCHEDULING
-  | typeof WorkOrderAction.CANCEL;
+  typeof WorkOrderAction.MARK_NEEDS_RESCHEDULING | typeof WorkOrderAction.CANCEL;
 
 export interface JobActionLayout {
   /** The one filled button. */
   primary: WorkOrderAction | undefined;
-  /** A second, outlined button: moving a scheduled job is as likely as starting it. */
-  secondary: WorkOrderAction | undefined;
   /** What goes behind "More actions": the actions that end the job or take it off the calendar. */
   menu: LifecycleAction[];
 }
 
 /**
- * Lays out the actions the server lists. The action that moves the job on is the main button
- * (start a scheduled job, complete one under way, schedule one with no time). A scheduled job also
- * keeps "Reschedule" in view as an outline button. Everything else, including every action that
- * ends the job or takes it off the calendar, is behind "More actions".
+ * Lays out the actions the server lists. Giving the job a time (schedule or reschedule) is the main
+ * button; every action that ends the job or takes it off the calendar is behind "More actions". An
+ * action the server lists that the admin cannot take here (a technician's) is not drawn.
  */
 export function layoutJobActions(actions: readonly WorkOrderAction[]): JobActionLayout {
   const primary = PRIMARY_ORDER.find((action) => actions.includes(action));
-  const secondary =
-    primary === WorkOrderAction.START && actions.includes(WorkOrderAction.RESCHEDULE)
-      ? WorkOrderAction.RESCHEDULE
-      : undefined;
   const menu = actions.filter(
     (action): action is LifecycleAction =>
-      action !== primary &&
-      action !== secondary &&
-      (action === WorkOrderAction.MARK_NEEDS_RESCHEDULING ||
-        action === WorkOrderAction.CANCEL ||
-        action === WorkOrderAction.COMPLETE ||
-        action === WorkOrderAction.START),
+      action === WorkOrderAction.MARK_NEEDS_RESCHEDULING || action === WorkOrderAction.CANCEL,
   );
-  return { primary, secondary, menu };
+  return { primary, menu };
 }
 
 /**

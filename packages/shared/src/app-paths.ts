@@ -4,8 +4,8 @@
  * to another site (open redirect) or to a script URL.
  */
 
-/** The two signed-in areas a notification or email may link into. */
-const APP_AREAS = ["/app", "/portal"] as const;
+/** The signed-in areas a notification or email may link into (the technician area: D-120). */
+const APP_AREAS = ["/app", "/portal", "/technician"] as const;
 
 /** Generous for a path with a query string; the database column is unbounded `text`. */
 const MAX_APP_PATH_LENGTH = 300;
@@ -19,7 +19,7 @@ const PROBE_ORIGIN = "http://fixflow.invalid";
 const UNSAFE_CHARACTERS = /[\x00-\x20\x7f-\x9f]/;
 
 /**
- * True for a relative path into the signed-in areas: `/app/...` or `/portal/...`, optionally with
+ * True for a relative path into the signed-in areas: `/app/...`, `/portal/...` or `/technician/...`, optionally with
  * a query string or fragment. It rejects absolute and protocol-relative URLs, other schemes
  * (`javascript:`), backslashes, control characters and spaces, encoded slashes and backslashes,
  * and dot segments (`/app/../login`), and it requires the path to still resolve inside the same

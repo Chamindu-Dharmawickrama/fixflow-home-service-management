@@ -2,9 +2,11 @@ import type { PaginatedResponse } from "./api.js";
 import type { WorkOrderStatus } from "./enums.js";
 
 /**
- * Technician resources as the API serves them (FR-060 to FR-062, T16). A technician is a record the
- * business schedules, not a person who signs in (FR-063 is excluded), so everything here is the
- * admin's view. Customers are only ever shown a technician's display name (T18).
+ * Technician resources as the API serves them (FR-060 to FR-063, T16, T28). A technician is a record
+ * the business schedules. The admin may also give them **sign-in access** (D-120): a `TECHNICIAN`
+ * user linked to the record, with which they see and progress the jobs assigned to them. Most of
+ * this file is the admin's view; {@link TechnicianProfileDto} is the technician's own. Customers are
+ * only ever shown a technician's display name (T18).
  */
 
 /** How far ahead a technician's "upcoming" assignments reach, counted in business-calendar days from today. */
@@ -40,8 +42,35 @@ export const TechnicianAction = {
   EDIT: "EDIT",
   DEACTIVATE: "DEACTIVATE",
   ACTIVATE: "ACTIVATE",
+  /** Create their sign-in (an email and a temporary password). Listed while they have none. */
+  GRANT_ACCESS: "GRANT_ACCESS",
+  /** Give them a new temporary password, signing them out everywhere. */
+  SET_PASSWORD: "SET_PASSWORD",
+  /** Stop them signing in (their sessions end at once); their jobs stay assigned. */
+  DISABLE_ACCESS: "DISABLE_ACCESS",
+  /** Let them sign in again. */
+  ENABLE_ACCESS: "ENABLE_ACCESS",
 } as const;
 export type TechnicianAction = (typeof TechnicianAction)[keyof typeof TechnicianAction];
+
+/**
+ * Whether a technician can sign in (D-120): `NONE` until the admin gives them access, then `ACTIVE`,
+ * or `DISABLED` while the admin has turned it off. Only a technician whose access is `ACTIVE` (and
+ * who is active) can be given new jobs, because only they can start and complete them.
+ */
+export const TechnicianSignInState = {
+  NONE: "NONE",
+  ACTIVE: "ACTIVE",
+  DISABLED: "DISABLED",
+} as const;
+export type TechnicianSignInState =
+  (typeof TechnicianSignInState)[keyof typeof TechnicianSignInState];
+
+export const TECHNICIAN_SIGN_IN_LABELS = {
+  NONE: "No sign-in",
+  ACTIVE: "Can sign in",
+  DISABLED: "Sign-in turned off",
+} as const satisfies Record<TechnicianSignInState, string>;
 
 /** The `active` filter of `GET /admin/technicians`. Leave it out, or send `all`, for everyone. */
 export const TECHNICIAN_ACTIVE_FILTERS = ["true", "false", "all"] as const;
@@ -71,6 +100,8 @@ export interface AdminTechnicianListItemDto {
   specialties: string[];
   calendarColor: TechnicianColor;
   isActive: boolean;
+  /** Whether they can sign in (D-120). */
+  signIn: TechnicianSignInState;
   /**
    * Assignments that have not finished yet and start within the next {@link TECHNICIAN_UPCOMING_DAYS}
    * days: scheduled or in progress, whose appointment has not ended (D-103).
@@ -110,6 +141,8 @@ export interface TechnicianAvailabilityDayDto {
 export interface AdminTechnicianDto extends AdminTechnicianListItemDto {
   /** Internal. Never in a customer-facing shape. */
   notes: string | null;
+  /** Their sign-in, or `null` while they have none (D-120). Never a password or its hash. */
+  access: TechnicianAccessDto | null;
   createdAt: string;
   updatedAt: string;
   /** Soonest first, within the next {@link TECHNICIAN_UPCOMING_DAYS} days. */
@@ -153,3 +186,48 @@ export interface CreateTechnicianBody {
 
 /** `PATCH /admin/technicians/:id`: any subset, at least one field. Use the activate and deactivate endpoints for `isActive`. */
 export type UpdateTechnicianBody = Partial<CreateTechnicianBody>;
+
+/** A technician's sign-in, as the admin sees it (D-120). */
+export interface TechnicianAccessDto {
+  /** The email address they sign in with. It may differ from the contact email on the record. */
+  email: string;
+  /** `false` while the admin has turned their access off. */
+  isActive: boolean;
+  /** ISO 8601 instant of their last sign-in, or `null` if they have never signed in. */
+  lastSignInAt: string | null;
+  /** When the access was created. */
+  createdAt: string;
+}
+
+/**
+ * `POST /admin/technicians/:id/access`: create the technician's sign-in. The admin chooses a
+ * temporary password (the same policy as every password, D-51) and gives it to the technician, who
+ * can change it on their profile. The email must not belong to another account, and an address on
+ * the admin allowlist is refused.
+ */
+export interface GrantTechnicianAccessBody {
+  email: string;
+  password: string;
+}
+
+/** `POST /admin/technicians/:id/access/password`: a new temporary password. Every session of theirs ends. */
+export interface SetTechnicianPasswordBody {
+  password: string;
+}
+
+/** `GET /technician/profile`: the signed-in technician's own record and sign-in (D-120). */
+export interface TechnicianProfileDto {
+  id: string;
+  name: string;
+  phone: string | null;
+  /** The contact email the business keeps for them. */
+  email: string | null;
+  specialties: string[];
+  /** `false` when the business has stopped giving them new jobs; their current jobs stay theirs. */
+  isActive: boolean;
+  /** The email address they sign in with. */
+  signInEmail: string;
+  /** Jobs booked with them that are not finished, and jobs they have completed. */
+  assignedJobCount: number;
+  completedJobCount: number;
+}

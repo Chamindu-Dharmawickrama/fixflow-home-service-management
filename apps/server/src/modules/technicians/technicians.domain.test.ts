@@ -7,11 +7,13 @@ import {
   availableActions,
   BOOKED_STATUSES,
   changedTechnicianFields,
+  isAssignable,
   isUpcoming,
   keptAssignmentsPhrase,
   mergeTechnicianValues,
   pickCalendarColor,
   scheduledMinutesPerDay,
+  signInStateOf,
   type TechnicianValues,
   tidySpecialties,
 } from "./technicians.domain.js";
@@ -292,8 +294,30 @@ describe("editing", () => {
     ).toEqual(["specialties"]);
   });
 
-  it("offers edit always, and the one change of state that makes sense", () => {
-    expect(availableActions(true)).toEqual(["EDIT", "DEACTIVATE"]);
-    expect(availableActions(false)).toEqual(["EDIT", "ACTIVATE"]);
+  it("offers edit always, the one change of state that makes sense, and the sign-in step that fits", () => {
+    expect(availableActions(true)).toEqual(["EDIT", "DEACTIVATE", "GRANT_ACCESS"]);
+    expect(availableActions(false)).toEqual(["EDIT", "ACTIVATE", "GRANT_ACCESS"]);
+    expect(availableActions(true, "ACTIVE")).toEqual([
+      "EDIT",
+      "DEACTIVATE",
+      "SET_PASSWORD",
+      "DISABLE_ACCESS",
+    ]);
+    expect(availableActions(true, "DISABLED")).toEqual(["EDIT", "DEACTIVATE", "ENABLE_ACCESS"]);
+  });
+});
+
+describe("sign-in (D-120)", () => {
+  it("reads the sign-in state from the linked account", () => {
+    expect(signInStateOf(null)).toBe("NONE");
+    expect(signInStateOf({ isActive: true })).toBe("ACTIVE");
+    expect(signInStateOf({ isActive: false })).toBe("DISABLED");
+  });
+
+  it("assigns new jobs only to an active technician who can sign in", () => {
+    expect(isAssignable({ isActive: true, user: { isActive: true } })).toBe(true);
+    expect(isAssignable({ isActive: false, user: { isActive: true } })).toBe(false);
+    expect(isAssignable({ isActive: true, user: { isActive: false } })).toBe(false);
+    expect(isAssignable({ isActive: true, user: null })).toBe(false);
   });
 });

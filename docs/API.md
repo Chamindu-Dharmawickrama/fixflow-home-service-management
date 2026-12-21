@@ -100,6 +100,10 @@ Every error body has the shape in [section 3](#3-response-envelopes). Clients sw
 | `422` | `INVALID_CURRENT_PASSWORD` | The current password given when changing a password is wrong. |
 | `422` | `SERVICE_INACTIVE` | The service chosen for a request is not open to requests (unpublished, archived or unknown); `fieldErrors.serviceId`. Not the same as `SERVICE_UNAVAILABLE`, which is a `503`. |
 | `422` | `TECHNICIAN_INACTIVE` | The technician chosen for a job is inactive (`fieldErrors.technicianId`). |
+| `422` | `TECHNICIAN_NO_ACCESS` | The technician chosen for a job cannot sign in, so nobody could start or complete it (`fieldErrors.technicianId`). |
+| `403` | `TECHNICIAN_ONLY_ACTION` | An admin asked to start or complete a job: only the technician assigned to it can. |
+| `409` | `TECHNICIAN_ACCESS_EXISTS` | The technician already has sign-in access. |
+| `409` | `TECHNICIAN_ACCESS_MISSING` | The technician has no sign-in access yet, so there is nothing to change. |
 | `422` | `PAYMENT_EXCEEDS_BALANCE` | The payment is more than the remaining balance; `details.remainingBalance` is what is left. |
 | `429` | `RATE_LIMITED` | A rate limit was exceeded; the `Retry-After` header gives the seconds to wait. |
 | `500` | `INTERNAL_ERROR` | Unexpected failure. The message is always generic; the cause is logged server-side only. |
@@ -166,11 +170,12 @@ Every named limit is defined in one map, `RATE_LIMITS` in `apps/server/src/lib/r
 | `notificationsWrite` | 60 requests / 60 s | signed-in user    | `PATCH /notifications/:id/read`, `POST /notifications/me/read-all`    |
 | `adminWrite`     | 60 requests / 60 s   | signed-in admin     | `PATCH /admin/settings`, every write under `/admin/services`, `/admin/requests`, `/admin/quotations` and `POST /admin/requests/:id/quotations`, `POST /admin/customers/:id/notes`, and every write under `/admin/technicians`, `POST /admin/quotations/:id/work-order`, `PATCH /admin/work-orders/:id/schedule` and `POST /admin/work-orders/:id/transitions` |
 | `customerWrite`  | 30 requests / 60 s   | signed-in customer  | `PATCH /customers/me` and every write under `/customers/me/addresses` |
+| `technicianWrite` | 30 requests / 60 s  | signed-in technician | `POST /technician/jobs/:id/transitions` and `POST /technician/jobs/:id/updates` |
 | `requestSubmit`  | 10 requests / 1 h    | signed-in customer  | `POST /requests`; a repeated submission counts too                    |
 | `quotationDecision` | 20 requests / 1 h | signed-in customer  | `POST /quotations/:id/accept` and `/decline` together; a refused answer counts too |
 | `invoicePdf`     | 30 requests / 1 h    | signed-in user      | `GET /invoices/:id/pdf` (a PDF is built on every request)             |
 | `adminExport`    | 10 requests / 60 s   | signed-in admin     | `GET /admin/exports/*.csv` (an export reads a whole list)             |
-| `demoWrite`      | 60 requests / 10 min | demo account + IP   | **only with `DEMO_MODE=true`:** every POST, PATCH, PUT or DELETE made with a session of one of the three shared demo accounts, counted in the auth middleware before the handler runs. Reads are not counted |
+| `demoWrite`      | 60 requests / 10 min | demo account + IP   | **only with `DEMO_MODE=true`:** every POST, PATCH, PUT or DELETE made with a session of one of the four shared demo accounts, counted in the auth middleware before the handler runs. Reads are not counted |
 | `demoRegister`   | 3 requests / 1 h     | client IP           | **only with `DEMO_MODE=true`:** `POST /auth/register`, on top of `register` |
 
 - **Counting failures only.** `loginFailures` uses two calls on the limiter: `peek` (is there allowance left? it counts nothing) before the password is checked, and `consume` only when the attempt fails. A person who signs in successfully many times is never locked out, and an attacker's guesses stop after five. The counter key holds a hash of the email, never the address, so Redis never stores one.
@@ -218,9 +223,11 @@ The Upstash adapter is unit-tested against a mocked client only, because the tes
 
 **Lifetime.** A session lasts 7 days. When it is used after more than an hour since its last renewal, the expiry moves out to 7 days from now and the response re-issues the cookie (rolling renewal, at most once an hour). Expired sessions are deleted when found and when the user signs in again. A session whose user has been deactivated is refused. Logout deletes the row and clears the cookie, and is idempotent.
 
-**Guards.** `requireAuth` answers `401` without a valid session. `requireCustomer` adds `403` unless the caller is a customer with a customer record. `requireAdmin` adds `403` unless the stored role is `BUSINESS_ADMIN` **and** the email is still in `ADMIN_EMAILS`, re-checked on every request with no exemptions: removing an address and restarting revokes that admin's access immediately. The caller's identity (`req.auth`) comes from the session alone; a user, role or customer ID in a request is never trusted, and every body schema is strict. `assertCustomerOwns(resourceCustomerId, auth)` throws `404` for a record that is not the customer's own.
+**Guards.** `requireAuth` answers `401` without a valid session. `requireCustomer` adds `403` unless the caller is a customer with a customer record. `requireAdmin` adds `403` unless the stored role is `BUSINESS_ADMIN` **and** the email is still in `ADMIN_EMAILS`, re-checked on every request with no exemptions: removing an address and restarting revokes that admin's access immediately. `requireTechnician` adds `403` unless the caller is a `TECHNICIAN` linked to a technician record; every technician query is then narrowed to that record, so another technician's job is `404`. The caller's identity (`req.auth`) comes from the session alone; a user, role or customer ID in a request is never trusted, and every body schema is strict. `assertCustomerOwns(resourceCustomerId, auth)` throws `404` for a record that is not the customer's own.
 
 **CSRF defence.** For every method other than `GET`, `HEAD` and `OPTIONS`, the request's `Origin` header must equal `WEB_ORIGIN`; if there is no `Origin`, `Sec-Fetch-Site: same-origin` is accepted. Anything else is `403 CSRF_ORIGIN_MISMATCH`, answered before the body is read. A write that has a body must be `application/json` (otherwise `400 BAD_REQUEST`). Browsers add `Origin` themselves; scripts and tests send it explicitly.
+
+**Technician accounts.** Nobody can register as a technician. The business admin gives a technician sign-in access (an email and a temporary password) from the technician's page; the technician signs in on the ordinary sign-in page and can change the password, use Forgot password, or link Google like anyone else. An address on `ADMIN_EMAILS` can never become a technician account.
 
 **Admin accounts.** An account is an admin only if its email is in `ADMIN_EMAILS` when it is created: by Google sign-in with a verified allowlisted email, or by the seed. Registering an allowlisted address is refused with a deliberately vague `422`, and an existing customer is never promoted.
 
@@ -302,6 +309,16 @@ Every route, with who may call it and the named rate limit that guards it (the `
 | `PATCH /admin/technicians/:id` | Business admin | `adminWrite` |
 | `POST /admin/technicians/:id/deactivate` | Business admin | `adminWrite` |
 | `POST /admin/technicians/:id/activate` | Business admin | `adminWrite` |
+| `POST /admin/technicians/:id/access` | Business admin | `adminWrite` |
+| `POST /admin/technicians/:id/access/password` | Business admin | `adminWrite` |
+| `POST /admin/technicians/:id/access/disable` | Business admin | `adminWrite` |
+| `POST /admin/technicians/:id/access/enable` | Business admin | `adminWrite` |
+| **The technician area** | | |
+| `GET /technician/profile` | Technician | global only |
+| `GET /technician/jobs` | Technician | global only |
+| `GET /technician/jobs/:id` | Technician | global only |
+| `POST /technician/jobs/:id/transitions` | Technician | `technicianWrite` |
+| `POST /technician/jobs/:id/updates` | Technician | `technicianWrite` |
 | **Work orders, scheduling and the calendar** | | |
 | `GET /work-orders/:id` | Signed in (any role) | global only |
 | `GET /work-orders/me` | Customer | global only |
@@ -409,15 +426,15 @@ Creates a customer and signs them in.
 #### `GET /api/v1/auth/me`
 
 - **Auth:** any signed-in user.
-- **`200`:** `{ "data": { "user", "customer"? } }`, where `customer` is `{ id, phone }` and only present for a customer.
+- **`200`:** `{ "data": { "user", "customer"?, "technician"? } }`, where `customer` is `{ id, phone }` and only present for a customer, and `technician` is `{ id, name }` and only present for a technician.
 - **Query:** `refresh=1` re-issues the session cookie with the expiry the session has now (`Max-Age` = what is left of it). The web app's keep-alive sends it from the browser, at most every 30 minutes: a page load's own server-side call may already have renewed the session, and that answer's cookie never reached the browser. Any other value, or none, sends no cookie unless this very request renewed the session.
-- **Errors:** `401` with no cookie, a forged or tampered cookie, or an expired session (a stale cookie is also cleared). `403 FORBIDDEN` for an administrator whose email is no longer in `ADMIN_EMAILS`: the session is valid but the account has no access, and the web app shows a "no access" page.
+- **Errors:** `401` with no cookie, a forged or tampered cookie, or an expired session (a stale cookie is also cleared). `403 FORBIDDEN` for an administrator whose email is no longer in `ADMIN_EMAILS`, and for a technician account that is no longer linked to a technician: the session is valid but the account has no access, and the web app shows a "no access" page.
 
 ### Notifications
 
-In-app notifications. A notification belongs to **exactly one** user; every endpoint works on the caller's own, found through the session, so there is no way to name another user's. Customers and allowlisted admins may use them; an administrator removed from `ADMIN_EMAILS` gets `403`, like everywhere else. Notifications are created by the workflow tasks inside the transaction of the change they announce (`notify` and `notifyAdmins` in `modules/notifications`); there is no endpoint to create one.
+In-app notifications. A notification belongs to **exactly one** user; every endpoint works on the caller's own, found through the session, so there is no way to name another user's. Customers, technicians and allowlisted admins may use them; an administrator removed from `ADMIN_EMAILS` gets `403`, like everywhere else. Notifications are created by the workflow tasks inside the transaction of the change they announce (`notify` and `notifyAdmins` in `modules/notifications`); there is no endpoint to create one.
 
-A notification is `{ id, type, title, message, linkPath, readAt, createdAt }`. `type` is a `NotificationType` from `@fixflow/shared`. `linkPath` is a relative path into the signed-in app, always `/app/...` or `/portal/...`: the server refuses to store an absolute URL, a protocol-relative URL or a script URL, and the web app checks again before it links. `readAt` is `null` until it is read. The record it is about and the recipient are not returned.
+A notification is `{ id, type, title, message, linkPath, readAt, createdAt }`. `type` is a `NotificationType` from `@fixflow/shared`. `linkPath` is a relative path into the signed-in app, always `/app/...`, `/portal/...` or `/technician/...`: the server refuses to store an absolute URL, a protocol-relative URL or a script URL, and the web app checks again before it links. `readAt` is `null` until it is read. The record it is about and the recipient are not returned.
 
 #### `GET /api/v1/notifications/me`
 
@@ -860,13 +877,13 @@ The customer's side of a quotation: what they were sent, and their answer. Accep
 
 ### Technician resources
 
-The people the business schedules for jobs. A technician is a **resource record, not a user**: they have no login and no role (technician login is out of scope), so there is no technician-facing side. **Every endpoint is admin-only**: a customer, and an admin who is no longer on the allowlist, get `403 FORBIDDEN`; no session is `401`. Every shape below is the admin's (it carries the internal notes and the contact details); the customer's own view of a job names its technician by display name only and is built by its own serializer. A technician is addressed by `id`; anything that is not a UUID is `422`, an unknown one `404`.
+The people the business schedules for jobs. A technician is a **resource record**, and the admin can give them **sign-in access**: a `TECHNICIAN` account linked to the record, with which they see and work the jobs assigned to them (see *The technician area* below). **Every endpoint in this section is admin-only**: a technician, a customer, and an admin who is no longer on the allowlist, get `403 FORBIDDEN`; no session is `401`. Every shape below is the admin's (it carries the internal notes and the contact details); the customer's own view of a job names its technician by display name only and is built by its own serializer. A technician is addressed by `id`; anything that is not a UUID is `422`, an unknown one `404`.
 
 **What "upcoming" means.** A job counts as an upcoming assignment of a technician when it is **`SCHEDULED` or `IN_PROGRESS`**, its appointment **has not ended** (`scheduledEnd > now`) and it **starts before the end of the 14th day** counted from today (`scheduledStart < ` the start of today + 14 days). Days are days on the **business's calendar and time zone**, not 24-hour spans, so late in the evening in New York "today" is still today, and the day the clocks change is 23 or 25 hours long. A job under way right now counts; one that ended this morning does not. `COMPLETED`, `CANCELLED`, `PENDING_SCHEDULING` and `NEEDS_RESCHEDULING` jobs never count. These are the same two statuses the scheduling overlap check uses.
 
-**List row** (`AdminTechnicianListItemDto`): `{ id, name, phone | null, email | null, specialties: string[], calendarColor, isActive, upcomingJobCount, nextJob: { id, reference, scheduledStart } | null, availableActions }`. There are **no internal notes** in a list row. `calendarColor` is a key of the shared palette (`blue`, `green`, `amber`, `purple`, `rose`, `teal`, `orange`, `slate`; `TECHNICIAN_COLORS` in `@fixflow/shared`), never a colour value; the web app maps it to design tokens whose contrast is tested. `availableActions` lists what the admin may do now: `EDIT` always, then `DEACTIVATE` for an active technician or `ACTIVATE` for an inactive one.
+**List row** (`AdminTechnicianListItemDto`): `{ id, name, phone | null, email | null, specialties: string[], calendarColor, isActive, signIn, upcomingJobCount, nextJob: { id, reference, scheduledStart } | null, availableActions }`. There are **no internal notes** in a list row. `calendarColor` is a key of the shared palette (`blue`, `green`, `amber`, `purple`, `rose`, `teal`, `orange`, `slate`; `TECHNICIAN_COLORS` in `@fixflow/shared`), never a colour value; the web app maps it to design tokens whose contrast is tested. `signIn` is `NONE` (no sign-in access yet), `ACTIVE` or `DISABLED` (the admin turned it off). `availableActions` lists what the admin may do now: `EDIT` always, then `DEACTIVATE` for an active technician or `ACTIVATE` for an inactive one, then the sign-in step that fits: `GRANT_ACCESS` (no access yet), `SET_PASSWORD` and `DISABLE_ACCESS` (access on), or `ENABLE_ACCESS` (access off).
 
-**Detail** (`AdminTechnicianDto`, the answer of every single-technician endpoint): the list row plus `notes | null` (internal), `createdAt`, `updatedAt`, `upcomingAssignments` and `availability`:
+**Detail** (`AdminTechnicianDto`, the answer of every single-technician endpoint): the list row plus `notes | null` (internal), `access` (`{ email, isActive, lastSignInAt | null, createdAt }` or `null`; never a password or its hash), `createdAt`, `updatedAt`, `upcomingAssignments` and `availability`:
 
 | Field | Meaning |
 | --- | --- |
@@ -882,7 +899,7 @@ The people the business schedules for jobs. A technician is a **resource record,
 
 #### `GET /api/v1/admin/technicians/assignable`
 
-- Who can be given a **new** assignment: **active technicians only**, A to Z. Not paginated (a small company's team). `200`: `{ "data": [{ id, name, specialties, calendarColor }, …] }`. Nothing else is in it: no contact details, no notes. The scheduling dialog uses it; the scheduling endpoints re-check that the technician is active.
+- Who can be given a **new** assignment: **active technicians whose sign-in is on**, A to Z (only the technician on a job can start and complete it). Not paginated (a small company's team). `200`: `{ "data": [{ id, name, specialties, calendarColor }, …] }`. Nothing else is in it: no contact details, no notes. The scheduling dialog uses it; the scheduling endpoints re-check that the technician is active and can sign in.
 - **Errors:** `401`, `403`.
 
 #### `GET /api/v1/admin/technicians/:id`
@@ -920,17 +937,36 @@ The people the business schedules for jobs. A technician is a **resource record,
 - **`200`:** `{ "data": detail }`. A real change records `technician.deactivated` or `technician.activated` (with `fromStatus` and `toStatus` `ACTIVE`/`INACTIVE`, metadata `{ isActive }`) and, for a deactivation, the number of jobs that stay assigned in the staff wording ("*… deactivated the technician "Jordan Lee" (3 upcoming jobs stay assigned).*"). The technician then leaves `/admin/technicians/assignable` at once and comes back when reactivated.
 - **Errors:** `404`; `422` for an id that is not a UUID; `401`, `403`, `429`.
 
+#### `POST /api/v1/admin/technicians/:id/access`
+
+- **Auth:** admin. **Limit:** `adminWrite`. **Body (strict):** `email` (the address the technician signs in with, stored in lower case; it may differ from the contact `email`) and `password` (a temporary password under the usual policy: 10 to 128 characters, not the email, not a common password).
+- Creates the `TECHNICIAN` account, named like the technician, and links it to the record, in one transaction with the history line `technician.access_granted` (staff-only; no address in the metadata). The password is hashed with Argon2id and never returned or logged.
+- **`201`:** `{ "data": detail }` with `signIn: "ACTIVE"` and `access`.
+- **Errors:** `409 TECHNICIAN_ACCESS_EXISTS` (they already have access); `409 EMAIL_TAKEN` with `fieldErrors.email` (another account has the address, also when two admins race); `422` with `fieldErrors.email` for an address on `ADMIN_EMAILS`, and `fieldErrors.password` for the policy; `404`; `401`, `403`, `429`. A refusal creates nothing.
+
+#### `POST /api/v1/admin/technicians/:id/access/password`
+
+- **Auth:** admin. **Limit:** `adminWrite`. **Body (strict):** `password`, a new temporary password (the same policy, checked against their sign-in email).
+- Replaces the password, ends **every** session of the technician and invalidates any unused reset link; records `technician.password_set`. **`200`:** `{ "data": detail }`.
+- **Errors:** `409 TECHNICIAN_ACCESS_MISSING`; `422`; `403 DEMO_ACCOUNT_LOCKED` for the demo technician while `DEMO_MODE=true`; `404`; `401`, `403`, `429`.
+
+#### `POST /api/v1/admin/technicians/:id/access/disable` and `/enable`
+
+- **Auth:** admin. **Limit:** `adminWrite`. **No body.** Turns the technician's sign-in off (every session ends at once; signing in is `403 ACCOUNT_DISABLED`) or back on. Idempotent like activation: asking for the state it is in changes and records nothing. Their jobs stay assigned; while access is off they are not assignable and nobody can start or complete their jobs, so the admin reschedules a job that cannot wait. Records `technician.access_disabled` / `technician.access_enabled`.
+- **`200`:** `{ "data": detail }`.
+- **Errors:** `409 TECHNICIAN_ACCESS_MISSING`; `403 DEMO_ACCOUNT_LOCKED` for turning off the demo technician while `DEMO_MODE=true`; `404`; `401`, `403`, `429`.
+
 ### Work orders and scheduling
 
-A **work order** is what the UI calls a **job**: the operational record made from a quotation the customer accepted. It is made once, scheduled with a technician, and then started, completed, cancelled or sent back for a new time. **Every `/admin/…` endpoint here is admin-only** (a customer gets `403`, a visitor `401`); the customer's own view of a job is `GET /api/v1/work-orders/me` and `/:id`, described after the admin endpoints. Shapes are in `@fixflow/shared` (`work-orders.ts`).
+A **work order** is what the UI calls a **job**: the operational record made from a quotation the customer accepted. It is made once and scheduled with a technician by the admin; **the technician starts and completes it** from their own area; the admin can cancel it or send it back for a new time. **Every `/admin/…` endpoint here is admin-only** (a customer gets `403`, a visitor `401`); the customer's own view of a job is `GET /api/v1/work-orders/me` and `/:id`, described after the admin endpoints. Shapes are in `@fixflow/shared` (`work-orders.ts`).
 
-**Statuses and the actions that lead to them.** `PENDING_SCHEDULING` → `SCHEDULED` (action `SCHEDULE`, needs a time and an active technician); `NEEDS_RESCHEDULING` → `SCHEDULED` (`SCHEDULE`); `SCHEDULED` → `SCHEDULED` (`RESCHEDULE`, needs a reason); and, by `POST …/transitions`, `SCHEDULED` → `IN_PROGRESS` (`START`), `SCHEDULED`/`IN_PROGRESS` → `NEEDS_RESCHEDULING` (`MARK_NEEDS_RESCHEDULING`), `IN_PROGRESS` → `COMPLETED` (`COMPLETE`), `PENDING_SCHEDULING`/`SCHEDULED`/`NEEDS_RESCHEDULING` → `CANCELLED` (`CANCEL`). `COMPLETED` and `CANCELLED` are terminal, and an `IN_PROGRESS` job cannot be cancelled. `availableActions` on a job lists what its status allows, the most likely first (`SCHEDULE`, `RESCHEDULE`, `START`, `COMPLETE`, `MARK_NEEDS_RESCHEDULING`, `CANCEL`), and, for a completed job with no invoice that is not void, `CREATE_INVOICE` (which changes no status; see Invoices). A job also carries `invoice`: its invoice that is not void, or `null`.
+**Statuses and the actions that lead to them.** `PENDING_SCHEDULING` → `SCHEDULED` (action `SCHEDULE`, needs a time and an active technician); `NEEDS_RESCHEDULING` → `SCHEDULED` (`SCHEDULE`); `SCHEDULED` → `SCHEDULED` (`RESCHEDULE`, needs a reason); and, by `POST …/transitions`, `SCHEDULED` → `IN_PROGRESS` (`START`), `SCHEDULED`/`IN_PROGRESS` → `NEEDS_RESCHEDULING` (`MARK_NEEDS_RESCHEDULING`), `IN_PROGRESS` → `COMPLETED` (`COMPLETE`), `PENDING_SCHEDULING`/`SCHEDULED`/`NEEDS_RESCHEDULING` → `CANCELLED` (`CANCEL`). `COMPLETED` and `CANCELLED` are terminal, and an `IN_PROGRESS` job cannot be cancelled. `START` and `COMPLETE` are taken only by the job's technician (`POST /technician/jobs/:id/transitions`). `availableActions` on the admin's job lists what its status allows the admin, the most likely first (`SCHEDULE`, `RESCHEDULE`, `MARK_NEEDS_RESCHEDULING`, `CANCEL`; never `START` or `COMPLETE`), and, for a completed job with no invoice that is not void, `CREATE_INVOICE` (which changes no status; see Invoices). A job also carries `invoice`: its invoice that is not void, or `null`.
 
 **Times** are UTC instants in ISO 8601 (`2026-03-03T15:00:00.000Z`) everywhere. A request may send `Z` or an offset (`…T10:00:00-05:00`); a time with no zone or a bare date is `422`. The web form turns the business's date and time into instants with `wallClockToInstant`.
 
 **Overlap rule.** Two appointments overlap when each starts before the other ends: intervals are half-open, `[start, end)`, so one that ends the moment another starts is fine. Only jobs that hold a technician's time count: `SCHEDULED` and `IN_PROGRESS`. Other technicians' jobs, and jobs that are waiting, finished or cancelled, never block.
 
-**Error codes added:** `SCHEDULING_CONFLICT` (`409`) and `TECHNICIAN_INACTIVE` (`422`).
+**Error codes added:** `SCHEDULING_CONFLICT` (`409`), `TECHNICIAN_INACTIVE` and `TECHNICIAN_NO_ACCESS` (`422`), `TECHNICIAN_ONLY_ACTION` (`403`).
 
 #### `POST /api/v1/admin/quotations/:id/work-order`
 
@@ -950,7 +986,7 @@ A **work order** is what the UI calls a **job**: the operational record made fro
 
 #### `GET /api/v1/admin/work-orders/:id`
 
-- **`200`:** `{ "data": job }` (`AdminWorkOrderDto`): `id`, `reference`, `status`, `statusLabel`, `scopeDescription`, `serviceId`, `serviceName`, `scheduledStart`, `scheduledEnd`, `technician` (`{ id, name, calendarColor, phone, email, isActive }` or `null`), `customer` (`{ id, name, email, phone }`), `address` (with `accessNotes`, as it was when the request was made), `request` and `quotation` (`{ id, reference }`; the quotation also has `currencyCode`, `subtotal`, `discountAmount`, `taxRate`, `taxAmount`, `totalAmount` as decimal strings and its `lines`), `startedAt`, `completedAt`, `completionNote` (what the customer reads), `internalCompletionNote` (the team only), `cancelledAt`, `cancelReason` (the team only), `createdBy`, `createdAt`, `updatedAt`, `timeline` (the internal history with staff summaries, oldest first) and `availableActions`.
+- **`200`:** `{ "data": job }` (`AdminWorkOrderDto`): `id`, `reference`, `status`, `statusLabel`, `scopeDescription`, `serviceId`, `serviceName`, `scheduledStart`, `scheduledEnd`, `technician` (`{ id, name, calendarColor, phone, email, isActive, canSignIn }` or `null`; `canSignIn` false means nobody can start or complete the job until the technician's access is back or the job is rescheduled), `customer` (`{ id, name, email, phone }`), `address` (with `accessNotes`, as it was when the request was made), `request` and `quotation` (`{ id, reference }`; the quotation also has `currencyCode`, `subtotal`, `discountAmount`, `taxRate`, `taxAmount`, `totalAmount` as decimal strings and its `lines`), `startedAt`, `completedAt`, `completionNote` (what the customer reads), `internalCompletionNote` (the team only), `cancelledAt`, `cancelReason` (the team only), `createdBy`, `createdAt`, `updatedAt`, `timeline` (the internal history with staff summaries, oldest first), `updates` (the technician's progress updates and issue reports, newest first: `{ id, kind: "PROGRESS" | "ISSUE", message, author: { name }, createdAt }`), `issueCount` and `availableActions`.
 - **Errors:** `404`; `422` for an id that is not a UUID; `401`, `403`.
 
 #### `GET /api/v1/admin/work-orders/conflicts`
@@ -966,21 +1002,21 @@ A **work order** is what the UI calls a **job**: the operational record made fro
   | Field | Rule |
   | --- | --- |
   | `scheduledStart`, `scheduledEnd` | required, ISO 8601 instants with `Z` or an offset |
-  | `technicianId` | required, the id of an **active** technician |
+  | `technicianId` | required, the id of an **active** technician who **can sign in** |
   | `expectedStatus` | required, the status the screen showed |
   | `reason` | **required when the job is `SCHEDULED`** (a reschedule), 5 to 200 characters, internal; not accepted for a first booking |
 
   A status, a reference, a customer or any unknown key is `422`.
 - **Allowed from** `PENDING_SCHEDULING`, `NEEDS_RESCHEDULING` and `SCHEDULED`. In **one transaction**: the job's row is locked, then the technician's row is locked (`SELECT … FOR UPDATE`), the technician is checked, the technician's other `SCHEDULED`/`IN_PROGRESS` jobs are searched for an overlap, the status is changed by a conditional update, the history is written, and the customer is notified. Two schedulings of one technician therefore run one after the other: of two overlapping requests sent together **exactly one succeeds**. The email is queued and sent after the commit; a failing mail server never undoes the booking.
-- **Checks, in order:** the times make sense, `422` (`scheduledEnd` is after `scheduledStart`; at most 12 hours; the start is not more than 15 minutes before now; each message is on the field) → `404` → `409 STALE_STATE` (`details.currentStatus`) → `409 INVALID_STATE_TRANSITION` (a job that is in progress, completed or cancelled) → `422` for the reason → `422` for an unknown technician (on `technicianId`) → `422 TECHNICIAN_INACTIVE` (also on `technicianId`) → **`409 SCHEDULING_CONFLICT`** → `422` if nothing would change.
+- **Checks, in order:** the times make sense, `422` (`scheduledEnd` is after `scheduledStart`; at most 12 hours; the start is not more than 15 minutes before now; each message is on the field) → `404` → `409 STALE_STATE` (`details.currentStatus`) → `409 INVALID_STATE_TRANSITION` (a job that is in progress, completed or cancelled) → `422` for the reason → `422` for an unknown technician (on `technicianId`) → `422 TECHNICIAN_INACTIVE` (also on `technicianId`) → `422 TECHNICIAN_NO_ACCESS` (also on `technicianId`) → **`409 SCHEDULING_CONFLICT`** → `422` if nothing would change.
 - **`SCHEDULING_CONFLICT`** carries the message "*Jordan Lee is already booked for JOB-2026-00031 on Tue, Mar 3, 2026, 10:00 AM – 12:00 PM EST. Choose another time or technician.*" (the time on the business's clocks) and, in `details`, the first conflicting job: `conflictJobId`, `conflictReference`, `conflictStart`, `conflictEnd` (ISO instants) and `conflictCount`. The job is unchanged.
-- **`200`:** `{ "data": job }`. **History** (entity `WORK_ORDER`, with the request's id and the customer's id): `work_order.scheduled` ("*Morgan Reyes scheduled job JOB-… for … with Jordan Lee.*" / customer: "*We scheduled your visit for Tue, Mar 3, 2026, 10:00 AM – 12:00 PM EST.*"), or `work_order.rescheduled` ("*… rescheduled job JOB-… to … with … (was …). Reason: …*" / customer: "*We moved your visit to …*"), with metadata `workOrderReference`, `scheduledStart`, `scheduledEnd`, `technicianId` and, when there was an appointment, `previousScheduledStart`, `previousScheduledEnd` and `previousTechnicianId`. **The reason is in the staff line only**. **Notification** to the customer: `JOB_SCHEDULED` or `JOB_RESCHEDULED`, titled "*Visit for JOB-… scheduled*" / "*… rescheduled*", with the date and window and nothing else, linking to `/portal/jobs/:id`; and the `job-scheduled` or `job-rescheduled` email, with times in the business time zone. **Neither names the technician or the reason.**
+- **`200`:** `{ "data": job }`. **History** (entity `WORK_ORDER`, with the request's id and the customer's id): `work_order.scheduled` ("*Morgan Reyes scheduled job JOB-… for … with Jordan Lee.*" / customer: "*We scheduled your visit for Tue, Mar 3, 2026, 10:00 AM – 12:00 PM EST.*"), or `work_order.rescheduled` ("*… rescheduled job JOB-… to … with … (was …). Reason: …*" / customer: "*We moved your visit to …*"), with metadata `workOrderReference`, `scheduledStart`, `scheduledEnd`, `technicianId` and, when there was an appointment, `previousScheduledStart`, `previousScheduledEnd` and `previousTechnicianId`. **The reason is in the staff line only**. **Notification** to the customer: `JOB_SCHEDULED` or `JOB_RESCHEDULED`, titled "*Visit for JOB-… scheduled*" / "*… rescheduled*", with the date and window and nothing else, linking to `/portal/jobs/:id`; and the `job-scheduled` or `job-rescheduled` email, with times in the business time zone. **Neither names the technician or the reason.** The **technician** is told in the app (no email): `JOB_ASSIGNED` ("*New job JOB-…*") for a first booking or a job given to them, `JOB_RESCHEDULED` for a new time, linking to `/technician/jobs/:id`; the technician a job was taken from gets `JOB_UNASSIGNED`, linking to `/technician`.
 - **Changing only the technician** (the same times, another technician) is recorded as `work_order.reassigned`, staff-only, and the customer is told nothing (their date and window did not change, and they never see a technician).
 - **Errors:** as above; `401`, `403` (a customer, or a cross-origin write), `429`.
 
 #### `POST /api/v1/admin/work-orders/:id/transitions`
 
-- **Auth:** admin. **Limit:** `adminWrite`. Starts, completes, cancels or sends back for a new time. **Body (strict):** `action` and `expectedStatus` (the status the screen showed) are always required; the rest depends on the action, and **a field the action does not take is `422`** (blank optional text counts as absent):
+- **Auth:** admin. **Limit:** `adminWrite`. Cancels a job or sends it back for a new time; `START` and `COMPLETE` are **`403 TECHNICIAN_ONLY_ACTION`** here, because only the job's technician starts and completes it (they send the same body to `POST /technician/jobs/:id/transitions`). **Body (strict):** `action` and `expectedStatus` (the status the screen showed) are always required; the rest depends on the action, and **a field the action does not take is `422`** (blank optional text counts as absent):
 
   | `action` | Allowed from | Needs | May also carry |
   | --- | --- | --- | --- |
@@ -992,10 +1028,42 @@ A **work order** is what the UI calls a **job**: the operational record made fro
   A status, a timestamp, a technician or any other key is `422`; so are `SCHEDULE` and `RESCHEDULE` (they have their own endpoint). Text is trimmed.
 - **In one transaction:** the job's row is locked; `expectedStatus` is checked (`409 STALE_STATE`, `details.currentStatus`, **before** the action is judged); the action is checked against the work-order transition table (`409 INVALID_STATE_TRANSITION`, `details.currentStatus` and `requestedStatus`; a job in progress cannot be cancelled and a job that is pending, scheduled or needing a time cannot be completed); the status changes by a **conditional update** on the status that was read; the history is written; the customer's notification is created; the email is queued and sent after the commit (a failing mail server never undoes the change, and a failing notification rolls everything back). Every refusal leaves the job, its history, its notifications and its emails exactly as they were. The checks run `422` (body) → `404` → `409 STALE_STATE` → `409 INVALID_STATE_TRANSITION`.
 - **What changes:** `START` sets `startedAt` to the server's clock. `MARK_NEEDS_RESCHEDULING` clears `startedAt` and **keeps** `scheduledStart`/`scheduledEnd` and the technician as a reference (only `SCHEDULED` and `IN_PROGRESS` jobs hold a technician's time, so the old slot is free at once; the old appointment is also in the history metadata). `COMPLETE` sets `completedAt` and stores both notes; the job then appears under `view=ready-to-invoice`. `CANCEL` sets `cancelledAt` and `cancelReason`. The request stays `CONVERTED_TO_JOB` and the quotation `ACCEPTED`.
-- **History** (entity `WORK_ORDER`): `work_order.started` ("*Morgan Reyes started job JOB-… before its scheduled start.*" when it was early / customer: "*We started work on your job.*"), `work_order.needs_rescheduling` (staff: the old time, "*The customer was sent a message.*" and "*Reason: …*" / customer: "*We need to find a new time for your visit.*"; metadata `previousScheduledStart`, `previousScheduledEnd`, `technicianId`), `work_order.completed` (customer: "*We marked your job as complete.*") and `work_order.cancelled` (staff has the reason). **No note and no reason is ever in a customer sentence, in metadata or in a notification.**
-- **Customer notification and email** (`JOB_NEEDS_RESCHEDULING`, `JOB_COMPLETED`, `JOB_CANCELLED`; `START` sends none): titled "*Visit for JOB-… needs a new time*", "*Job JOB-… is complete*" and "*Job JOB-… was cancelled*", linking to `/portal/jobs/:id`. The emails (`job-needs-rescheduling`, `job-completed`, `job-cancelled`) are built from the job's reference, the service, the customer's name and a link; the first and last also take the optional `customerMessage`. Their input types have **no field** for a reason, an internal note or a technician, and the completion note is read on the job page, not in the email.
+- **History** (entity `WORK_ORDER`): `work_order.started` ("*Jordan Lee started job JOB-… before its scheduled start.*", named after the technician who acted, when it was early / customer: "*We started work on your job.*"), `work_order.needs_rescheduling` (staff: the old time, "*The customer was sent a message.*" and "*Reason: …*" / customer: "*We need to find a new time for your visit.*"; metadata `previousScheduledStart`, `previousScheduledEnd`, `technicianId`), `work_order.completed` (customer: "*We marked your job as complete.*") and `work_order.cancelled` (staff has the reason). **No note and no reason is ever in a customer sentence, in metadata or in a notification.**
+- **Customer notification and email** (`JOB_NEEDS_RESCHEDULING`, `JOB_COMPLETED`, `JOB_CANCELLED`; `START` sends none): titled "*Visit for JOB-… needs a new time*", "*Job JOB-… is complete*" and "*Job JOB-… was cancelled*", linking to `/portal/jobs/:id`. The emails (`job-needs-rescheduling`, `job-completed`, `job-cancelled`) are built from the job's reference, the service, the customer's name and a link; the first and last also take the optional `customerMessage`. Their input types have **no field** for a reason, an internal note or a technician, and the completion note is read on the job page, not in the email. A completion is also sent to **every admin** (`JOB_COMPLETED`, "*JOB-… was completed*", linking to `/app/jobs/:id`), so the job can be invoiced. Sending a booked job back for a new time or cancelling it tells its **technician** (`JOB_NEEDS_RESCHEDULING`, `JOB_CANCELLED`, never with the reason).
 - **`200`:** `{ "data": job, "meta": { "startedBeforeSchedule": boolean } }`. `startedBeforeSchedule` is `true` when a `START` happened before the appointment's start: allowed, but the screen says so. It is `false` for every other action.
 - **Errors:** as above; `401`, `403` (a customer, even for their own job, or a cross-origin write), `429`.
+
+### The technician area
+
+The signed-in technician's own side (`/api/v1/technician/*`). **Every endpoint needs a technician session** linked to a technician record: an admin or a customer gets `403`, a visitor `401`. Every query is narrowed to the technician the session belongs to, so a job whose technician is someone else is `404`, like one that does not exist; a job the admin gives to another technician stops being readable at once.
+
+**A job as its technician sees it** (`TechnicianJobDto`): `{ id, reference, status, statusLabel, serviceName, scopeDescription, agreedWork: string[], scheduledStart, scheduledEnd, startedAt, completedAt, completionNote, internalCompletionNote, customer: { name, phone }, address (with accessNotes), updates, availableActions }`. `agreedWork` is the accepted quotation's line descriptions **without prices**. There is no customer email, no money, no request note and no cancellation reason. `availableActions` is `START` and `REPORT_ISSUE` for a scheduled job; `ADD_PROGRESS`, `REPORT_ISSUE` and `COMPLETE` for one in progress; nothing otherwise.
+
+#### `GET /api/v1/technician/jobs`
+
+- **Query:** `view` `assigned` (the default: `SCHEDULED` and `IN_PROGRESS`, soonest first) or `completed` (most recent first); `page`, `pageSize`.
+- **`200`:** `{ "data": [{ id, reference, status, statusLabel, serviceName, customerName, city, scheduledStart, scheduledEnd, startedAt, completedAt, issueCount }, …], "pagination": { … }, "meta": { "counts": { "assigned", "completed" } } }`.
+- **Errors:** `422` for an unknown `view`; `401`, `403`.
+
+#### `GET /api/v1/technician/jobs/:id`
+
+- **`200`:** `{ "data": job }`. **Errors:** `404` (no such job, or not theirs); `422` for an id that is not a UUID; `401`, `403`.
+
+#### `POST /api/v1/technician/jobs/:id/transitions`
+
+- **Limit:** `technicianWrite`. **Body (strict):** `{ action: "START" | "COMPLETE", expectedStatus, completionNote?, internalNote? }`, with the same rules as the admin's transitions (`COMPLETE` needs the customer's `completionNote` and may carry an `internalNote` for the business). Any other action is `422`.
+- The lifecycle is the same one, in one transaction, with the same `409 STALE_STATE` and `409 INVALID_STATE_TRANSITION`, the same customer notification and email, and the history line in the technician's name. Completing also notifies every admin.
+- **`200`:** `{ "data": job, "meta": { "startedBeforeSchedule" } }`. **Errors:** `404` (not theirs); `409`; `422`; `401`, `403`, `429`.
+
+#### `POST /api/v1/technician/jobs/:id/updates`
+
+- **Limit:** `technicianWrite`. **Body (strict):** `{ kind: "PROGRESS" | "ISSUE", message }`, the message 5 to 1000 characters, trimmed, line breaks kept.
+- A **progress update** is accepted while the job is in progress; an **issue report** while it is scheduled or in progress (a missing part, no access). Otherwise `409 INVALID_STATE_TRANSITION` with a sentence that says why. The job's row is locked for the check. The note is stored append-only with its author; the history gets a staff-only line without the text (`work_order.progress_update` / `work_order.issue_reported`, metadata `updateKind`). An issue is also a `JOB_ISSUE_REPORTED` notification to every admin, with the technician's words, linking to `/app/jobs/:id`. **The customer is told nothing and never reads either.**
+- **`201`:** `{ "data": job }`. **Errors:** `404` (not theirs); `409`; `422`; `401`, `403`, `429`.
+
+#### `GET /api/v1/technician/profile`
+
+- **`200`:** `{ "data": { id, name, phone, email, specialties, isActive, signInEmail, assignedJobCount, completedJobCount } }`. The admin's internal notes are not in it. **Errors:** `401`, `403`.
 
 #### `GET /api/v1/work-orders/me`
 

@@ -1,9 +1,10 @@
 import type { Express } from "express";
 
+import type { Prisma } from "../generated/prisma/client.js";
 import type { PrismaClient } from "../lib/db.js";
 import { hashPassword } from "../lib/password.js";
 import { TEST_ADMIN_EMAIL } from "./build-test-app.js";
-import { createAdmin, createCustomer } from "./fixtures.js";
+import { createAdmin, createCustomer, createTechnician } from "./fixtures.js";
 import { api, cookieFrom } from "./http.js";
 
 /** A password that passes the policy, shared by the fixtures below. */
@@ -44,6 +45,23 @@ export async function createLocalAdmin(
     email,
     passwordHash: await hashPassword(password),
     emailVerifiedAt: new Date("2026-01-01T00:00:00.000Z"),
+  });
+}
+
+/**
+ * A technician with an active sign-in and a real Argon2id password (D-120): `signInAs(app, email)`
+ * signs them in. Their record takes `overrides`.
+ */
+export async function createLocalTechnician(
+  prisma: PrismaClient,
+  email: string,
+  overrides: Partial<Prisma.TechnicianUncheckedCreateInput> = {},
+  password: string = TEST_PASSWORD,
+) {
+  return createTechnician(prisma, overrides, {
+    signIn: "active",
+    signInEmail: email,
+    passwordHash: await hashPassword(password),
   });
 }
 

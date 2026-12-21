@@ -54,6 +54,17 @@ describe("toAuthMeDto", () => {
     const dto = toAuthMeDto({ ...USER, role: "BUSINESS_ADMIN" }, null);
 
     expect(dto).not.toHaveProperty("customer");
+    expect(dto).not.toHaveProperty("technician");
     expect(dto.user.role).toBe("BUSINESS_ADMIN");
+  });
+
+  it("adds the technician record for a technician, and no customer (D-120)", () => {
+    const dto = toAuthMeDto({ ...USER, role: "TECHNICIAN" }, null, {
+      id: "t-1",
+      name: "Jordan Lee",
+    });
+
+    expect(dto.technician).toEqual({ id: "t-1", name: "Jordan Lee" });
+    expect(dto).not.toHaveProperty("customer");
   });
 });

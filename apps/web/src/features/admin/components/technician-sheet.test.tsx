@@ -29,6 +29,8 @@ const JORDAN: AdminTechnicianDto = {
   notes: "Senior technician.",
   calendarColor: "blue",
   isActive: true,
+  signIn: "NONE",
+  access: null,
   upcomingJobCount: 0,
   nextJob: null,
   availableActions: ["EDIT", "DEACTIVATE"],

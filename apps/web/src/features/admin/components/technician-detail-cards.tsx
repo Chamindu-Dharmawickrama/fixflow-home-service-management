@@ -33,9 +33,9 @@ export function TechnicianDetailsCard({ technician }: { technician: AdminTechnic
     <Card>
       <CardHeader>
         <CardTitle as="h2">Details</CardTitle>
-        <CardDescription className="break-words">
-          For your team only. {firstNameOf(technician.name)} cannot sign in, and customers see just
-          their name.
+        <CardDescription className="[overflow-wrap:anywhere]">
+          {firstNameOf(technician.name)} sees their contact details and specialties on their
+          profile; the notes are for your team only. Customers see just their name.
         </CardDescription>
       </CardHeader>
       <CardContent>

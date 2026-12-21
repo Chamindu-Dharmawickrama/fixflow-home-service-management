@@ -17,6 +17,7 @@ import {
   insertJob,
   newJob,
   schedule,
+  technicianTransition,
   type WorkOrderWorld,
   workOrderWorld,
 } from "../../test/work-order-world.js";
@@ -55,7 +56,12 @@ async function listOf(w: WorkOrderWorld, query = "", cookie = w.alexCookie) {
   return response.body as CustomerWorkOrderListResponse;
 }
 
+/** A transition as the product sends it: starting and completing from Jordan, the rest from the admin (D-120). */
 function transition(w: WorkOrderWorld, id: string, body: object) {
+  const action = (body as { action?: unknown }).action;
+  if (action === "START" || action === "COMPLETE") {
+    return technicianTransition(w, id, body);
+  }
   return w.client
     .post(`${ADMIN_WORK_ORDERS}/${id}/transitions`, { cookie: w.adminCookie })
     .send(body);

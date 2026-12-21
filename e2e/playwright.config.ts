@@ -20,7 +20,7 @@ const isCI = Boolean(process.env.CI);
 // A hosted deployment to check (T09): `BASE_URL=https://<web> npm run test:e2e -- --project=webkit`.
 // Nothing is started and no database is prepared (the global setup would reset the E2E database, which
 // does not exist there), only the tests tagged @smoke run, and the demo passwords are those of the
-// hosted seed (E2E_DEMO_ADMIN_PASSWORD, E2E_DEMO_CUSTOMER_PASSWORD).
+// hosted seed (E2E_DEMO_ADMIN_PASSWORD, E2E_DEMO_CUSTOMER_PASSWORD, E2E_DEMO_TECHNICIAN_PASSWORD).
 const remoteBaseUrl = process.env.BASE_URL;
 // Which hosted tests run: the read-mostly @smoke checks, or (E2E_HOSTED_TAG=@hosted-journey, T26) the
 // primary journey, which leaves a finished request, job and invoice behind and so is never the default.

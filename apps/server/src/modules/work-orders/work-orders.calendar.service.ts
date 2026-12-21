@@ -5,7 +5,12 @@ import type { Prisma } from "../../generated/prisma/client.js";
 import { loadBusiness } from "../requests/requests.service.js";
 import { BOOKED_STATUSES } from "../technicians/technicians.domain.js";
 import { scheduledRange } from "./work-orders.domain.js";
-import { ADMIN_LIST_SELECT, toCalendarItem, toCalendarWaitingJob } from "./work-orders.dto.js";
+import {
+  ADMIN_LIST_SELECT,
+  CALENDAR_WAITING_SELECT,
+  toCalendarItem,
+  toCalendarWaitingJob,
+} from "./work-orders.dto.js";
 import type { CalendarQuery } from "./work-orders.schemas.js";
 
 /**
@@ -60,7 +65,7 @@ export async function getCalendar(
     }),
     prisma.workOrder.findMany({
       where: waitingWhere,
-      select: ADMIN_LIST_SELECT,
+      select: CALENDAR_WAITING_SELECT,
       // A job that needs a new time has already been promised one, so it comes before a new job:
       // `NEEDS_RESCHEDULING` is declared after `PENDING_SCHEDULING` in the enum, which Postgres
       // orders by, so descending puts it first (an integration test pins this). Then whoever has

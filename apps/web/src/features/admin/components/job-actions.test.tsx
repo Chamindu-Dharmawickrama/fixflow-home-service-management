@@ -38,15 +38,26 @@ const TIME_ZONE = "America/New_York";
 beforeEach(() => {
   vi.clearAllMocks();
   apiFetchMock.mockImplementation((route: string) => {
-    if (route === "/admin/technicians/assignable") {
-      return Promise.resolve([
-        { id: TECHNICIAN_ID, name: "Jordan Lee", specialties: [], calendarColor: "blue" },
-      ]);
-    }
     if (route.startsWith("/admin/work-orders/conflicts")) return Promise.resolve([]);
     return Promise.resolve({ id: JOB_ID, reference: "JOB-2026-00007" });
   });
-  envelopeMock.mockResolvedValue({ data: {}, meta: { startedBeforeSchedule: false } });
+  envelopeMock.mockImplementation((route: string) => {
+    // Who can take the job: the technicians with its service category (D-121).
+    if (route.startsWith("/admin/technicians/assignable")) {
+      return Promise.resolve({
+        data: [
+          {
+            id: TECHNICIAN_ID,
+            name: "Jordan Lee",
+            specialties: ["Air conditioning"],
+            calendarColor: "blue",
+          },
+        ],
+        meta: { serviceCategory: "Air conditioning" },
+      });
+    }
+    return Promise.resolve({ data: {}, meta: { startedBeforeSchedule: false } });
+  });
 });
 
 describe("JobActions", () => {

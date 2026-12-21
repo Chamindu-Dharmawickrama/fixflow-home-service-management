@@ -6,7 +6,7 @@ import {
   SCHEDULE_RULES,
   type WorkOrderStatus,
 } from "@fixflow/shared";
-import { CircleCheck, TriangleAlert } from "lucide-react";
+import { CalendarHeart, CircleCheck, TriangleAlert } from "lucide-react";
 import { type FormEvent, type RefObject, useEffect, useRef, useState } from "react";
 
 import { Field } from "@/components/forms/field";
@@ -30,9 +30,11 @@ import { formatDate, formatTime, formatTimeZoneName } from "@/lib/formatting/dat
 
 import {
   conflictSentence,
+  type CustomerPreference,
   dayRequest,
   describeJobTime,
   describeMove,
+  describePreference,
   durationChoices,
   formatDuration,
   initialScheduleValues,
@@ -62,6 +64,11 @@ export interface ScheduleDialogJob {
   /** The technician now on the job, if any. */
   technicianId: string | null;
   customerName: string;
+  /**
+   * The day and window the customer asked for on their request (D-121): a job never booked starts
+   * from it, and the dialog says what it was. `null` where it is not known (moving a visit).
+   */
+  preference: CustomerPreference | null;
 }
 
 export interface ScheduleDialogProps {
@@ -167,17 +174,19 @@ function ScheduleDialogContent({
   pending: { current: boolean };
   returnFocusRef: { current: HTMLElement | null };
 }) {
-  const [values, setValues] = useState<ScheduleFormValues>(() =>
+  const [initial] = useState<ScheduleFormValues>(() =>
     initialScheduleValues(
       {
         rescheduling,
         scheduledStart: job.scheduledStart,
         scheduledEnd: job.scheduledEnd,
         technicianId: job.technicianId,
+        preference: job.preference,
       },
       timeZone,
     ),
   );
+  const [values, setValues] = useState<ScheduleFormValues>(initial);
   const [errors, setErrors] = useState<ScheduleFormErrors>({});
   const [alert, setAlert] = useState<string | null>(null);
   /** The server refused the booking because of an overlap (the alert says with which job). */
@@ -196,8 +205,11 @@ function ScheduleDialogContent({
     }
   });
 
-  const technicians = useAssignableTechnicians();
-  const assignable = technicians.lookup.status === "ready" ? technicians.lookup.value : [];
+  const technicians = useAssignableTechnicians(job.id);
+  const assignable =
+    technicians.lookup.status === "ready" ? technicians.lookup.value.technicians : [];
+  const serviceCategory =
+    technicians.lookup.status === "ready" ? technicians.lookup.value.serviceCategory : null;
   // A technician who is no longer on the list (deactivated since the job was given to them) is not
   // a choice: the field starts empty and asks for someone else.
   const technicianId = assignable.some((candidate) => candidate.id === values.technicianId)
@@ -289,7 +301,12 @@ function ScheduleDialogContent({
         onStale();
       } else if (isApiError(caught) && caught.status === 422) {
         const mapped = mapServerFieldErrors(caught.fieldErrors);
-        if (caught.code === ErrorCode.TECHNICIAN_INACTIVE) {
+        if (
+          caught.code === ErrorCode.TECHNICIAN_INACTIVE ||
+          caught.code === ErrorCode.TECHNICIAN_NO_ACCESS ||
+          caught.code === ErrorCode.TECHNICIAN_NOT_QUALIFIED
+        ) {
+          // The list the dialog holds is out of date: ask again who can take the job.
           technicians.retry();
         }
         if (Object.keys(mapped).length > 0) {
@@ -334,6 +351,36 @@ function ScheduleDialogContent({
           {zoneName === null ? null : <> ({zoneName})</>}, the business&apos;s clocks, whatever time
           zone this device is set to.
         </p>
+
+        {rescheduling || job.preference === null ? null : (
+          <p
+            data-testid="customer-preference"
+            className="flex items-start gap-2 text-sm text-ink-secondary [overflow-wrap:anywhere]"
+          >
+            <CalendarHeart aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-brand" />
+            <span>
+              {job.scheduledStart !== null ? (
+                <>
+                  The customer first asked for{" "}
+                  <span className="font-medium text-ink">{describePreference(job.preference)}</span>
+                  .
+                </>
+              ) : initial.date === job.preference.date ? (
+                <>
+                  The customer asked for{" "}
+                  <span className="font-medium text-ink">{describePreference(job.preference)}</span>
+                  , so the date and start time begin there. Change them if that does not suit.
+                </>
+              ) : (
+                <>
+                  The customer asked for{" "}
+                  <span className="font-medium text-ink">{describePreference(job.preference)}</span>
+                  . That time has passed: choose a new day.
+                </>
+              )}
+            </span>
+          </p>
+        )}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field id={FIELD_IDS.date} label="Date" required error={errors.date}>
@@ -396,7 +443,11 @@ function ScheduleDialogContent({
         <Field
           id={FIELD_IDS.technicianId}
           label="Technician"
-          description="Only active technicians who can sign in are listed: they start and complete the job themselves."
+          description={
+            serviceCategory === null
+              ? "Only active technicians who can sign in are listed: they start and complete the job themselves."
+              : `Only active technicians who can sign in and have “${serviceCategory}” among their specialties are listed: they start and complete the job themselves.`
+          }
           required
           error={errors.technicianId}
         >
@@ -434,8 +485,9 @@ function ScheduleDialogContent({
         ) : null}
         {technicians.lookup.status === "ready" && assignable.length === 0 ? (
           <FormAlert tone="info">
-            There are no technicians to give this job to. A technician must be active and able to
-            sign in: add one, reactivate one or give one sign-in access under Technicians first.
+            {serviceCategory === null
+              ? "There are no technicians to give this job to. A technician must be active and able to sign in: add one, reactivate one or give one sign-in access under Technicians first."
+              : `No technician can take this job yet. It needs someone active, able to sign in and with “${serviceCategory}” among their specialties: add it to a technician’s specialties, reactivate one or give one sign-in access under Technicians first.`}
           </FormAlert>
         ) : null}
 

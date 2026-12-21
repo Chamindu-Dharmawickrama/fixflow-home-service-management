@@ -53,7 +53,7 @@ beforeEach(() => {
 
 describe("which actions are offered", () => {
   it("offers Edit and Deactivate for an active technician, and not Reactivate", () => {
-    render(<TechnicianActions technician={ACTIVE} />);
+    render(<TechnicianActions specialtyOptions={[]} technician={ACTIVE} />);
 
     expect(screen.getByRole("button", { name: "Edit" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Deactivate" })).toBeEnabled();
@@ -61,7 +61,7 @@ describe("which actions are offered", () => {
   });
 
   it("offers Edit and Reactivate for an inactive technician, and not Deactivate", () => {
-    render(<TechnicianActions technician={INACTIVE} />);
+    render(<TechnicianActions specialtyOptions={[]} technician={INACTIVE} />);
 
     expect(screen.getByRole("button", { name: "Edit" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Reactivate" })).toBeEnabled();
@@ -69,7 +69,9 @@ describe("which actions are offered", () => {
   });
 
   it("offers only what the server lists", () => {
-    render(<TechnicianActions technician={{ ...ACTIVE, availableActions: [] }} />);
+    render(
+      <TechnicianActions specialtyOptions={[]} technician={{ ...ACTIVE, availableActions: [] }} />,
+    );
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 });
@@ -85,7 +87,7 @@ describe("deactivating", () => {
   }
 
   it("asks first, and says what happens to their jobs and to new assignments", async () => {
-    render(<TechnicianActions technician={ACTIVE} />);
+    render(<TechnicianActions specialtyOptions={[]} technician={ACTIVE} />);
 
     const { dialog } = await openDialog();
 
@@ -98,7 +100,7 @@ describe("deactivating", () => {
   });
 
   it("does nothing when the admin backs out", async () => {
-    render(<TechnicianActions technician={ACTIVE} />);
+    render(<TechnicianActions specialtyOptions={[]} technician={ACTIVE} />);
 
     const { user, dialog } = await openDialog();
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -112,7 +114,7 @@ describe("deactivating", () => {
 
   it("deactivates, reports the jobs that stayed from the server's own count, and refreshes the page", async () => {
     apiFetchMock.mockResolvedValue({ ...ACTIVE, isActive: false, upcomingJobCount: 2 });
-    render(<TechnicianActions technician={ACTIVE} />);
+    render(<TechnicianActions specialtyOptions={[]} technician={ACTIVE} />);
 
     const { user, dialog } = await openDialog();
     await user.click(within(dialog).getByRole("button", { name: "Deactivate" }));
@@ -135,7 +137,7 @@ describe("deactivating", () => {
     apiFetchMock.mockRejectedValue(
       new ApiError({ status: 500, code: "INTERNAL_ERROR", message: "Something went wrong." }),
     );
-    render(<TechnicianActions technician={ACTIVE} />);
+    render(<TechnicianActions specialtyOptions={[]} technician={ACTIVE} />);
 
     const { user, dialog } = await openDialog();
     await user.click(within(dialog).getByRole("button", { name: "Deactivate" }));
@@ -150,7 +152,7 @@ describe("deactivating", () => {
     apiFetchMock.mockRejectedValue(
       new ApiError({ status: 404, code: "NOT_FOUND", message: "That technician was not found." }),
     );
-    render(<TechnicianActions technician={ACTIVE} />);
+    render(<TechnicianActions specialtyOptions={[]} technician={ACTIVE} />);
 
     const { user, dialog } = await openDialog();
     await user.click(within(dialog).getByRole("button", { name: "Deactivate" }));
@@ -162,7 +164,9 @@ describe("deactivating", () => {
   });
 
   it("says there is nothing to reassign when no jobs are coming up", async () => {
-    render(<TechnicianActions technician={{ ...ACTIVE, upcomingJobCount: 0 }} />);
+    render(
+      <TechnicianActions specialtyOptions={[]} technician={{ ...ACTIVE, upcomingJobCount: 0 }} />,
+    );
 
     const { dialog } = await openDialog();
 
@@ -178,7 +182,7 @@ describe("reactivating", () => {
   it("reactivates at once, says so and refreshes the page", async () => {
     const user = userEvent.setup();
     apiFetchMock.mockResolvedValue({ ...INACTIVE, isActive: true });
-    render(<TechnicianActions technician={INACTIVE} />);
+    render(<TechnicianActions specialtyOptions={[]} technician={INACTIVE} />);
 
     await user.click(screen.getByRole("button", { name: "Reactivate" }));
 
@@ -197,7 +201,7 @@ describe("reactivating", () => {
     const user = userEvent.setup();
     let finish: (value: AdminTechnicianDto) => void = () => undefined;
     apiFetchMock.mockReturnValue(new Promise((resolve) => (finish = resolve)));
-    render(<TechnicianActions technician={INACTIVE} />);
+    render(<TechnicianActions specialtyOptions={[]} technician={INACTIVE} />);
 
     await user.click(screen.getByRole("button", { name: "Reactivate" }));
     await waitFor(() => {
@@ -220,7 +224,7 @@ describe("reactivating", () => {
     apiFetchMock.mockRejectedValue(
       new ApiError({ status: 500, code: "INTERNAL_ERROR", message: "Something went wrong." }),
     );
-    render(<TechnicianActions technician={INACTIVE} />);
+    render(<TechnicianActions specialtyOptions={[]} technician={INACTIVE} />);
 
     await user.click(screen.getByRole("button", { name: "Reactivate" }));
 

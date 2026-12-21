@@ -87,8 +87,8 @@ A walk-through for a video or a live demonstration. It follows the primary journ
 | Click | You see |
 | --- | --- |
 | Open the request's page again (or **Requests** and the request) | Status **Accepted** and a **Create job** button |
-| **Create job** | A job such as `JOB-2026-00014`, status **Pending scheduling**, and the scheduling dialog already open |
-| **Date**: tomorrow or the next free day (the dialog lists Jordan's other jobs that day and checks the exact time; the demo data books Jordan on one of the next working days); **Start time** 10:00; leave **How long**; **Technician** Jordan Lee | "Times in America/New_York (EST)" and the check "Jordan Lee is free at that time." |
+| **Create job** | A job such as `JOB-2026-00014`, status **Pending scheduling**, and the scheduling dialog already open. A hint says which day and time window Alex asked for, and the date and start time already begin there. **Technician** lists only the technicians with "Air conditioning" among their specialties |
+| If you like, **Date**: tomorrow or the next free day (the dialog lists Jordan's other jobs that day and checks the exact time; the demo data books Jordan on one of the next working days); **Start time** 10:00; leave **How long**; **Technician** Jordan Lee | "Times in America/New_York (EST)" and the check "Jordan Lee is free at that time." |
 | **Schedule visit** | "JOB-… is scheduled"; status **Scheduled**; the appointment card names Jordan Lee, and a line says Jordan starts this job from their own account. There is no **Start job** button for the admin. |
 
 **Say:** "The business creates one job from the accepted quotation and books it with a technician. The system refuses to double-book that technician, and only offers technicians who can sign in. From here the job belongs to Jordan: only the technician on the job can start and complete it."

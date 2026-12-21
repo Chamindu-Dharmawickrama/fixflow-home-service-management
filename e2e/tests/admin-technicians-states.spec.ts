@@ -47,7 +47,7 @@ async function worldWithJobs() {
   const customer = await createCustomerAccount({ name: `Pat Customer ${tag}` });
   const ordinary = await insertTechnician(tag, {
     name: `Casey Brooks ${tag}`,
-    specialties: ["Air conditioning", "Heat pumps", "Diagnostics"],
+    specialties: ["Air conditioning", "Appliance repair", "Electrical"],
     notes: "Takes the early visits.\nCarries the common parts.",
     calendarColor: "teal",
   });
@@ -164,8 +164,7 @@ test.describe("every screen at the four widths", () => {
       await expect(addSheet).toBeVisible();
       await expectInsideScreen(page, addSheet, "the add sheet");
       await addSheet.getByLabel(/^Name/).fill(longNameFor(tag));
-      await addSheet.getByLabel("Add a specialty").fill("x".repeat(40));
-      await addSheet.getByLabel("Add a specialty").press("Enter");
+      await addSheet.getByRole("checkbox", { name: "Air conditioning" }).check();
       await addSheet.getByLabel("Notes").fill("n".repeat(1000));
       await expectNoHorizontalOverflow(page);
       expect(

@@ -42,6 +42,15 @@ const MISSING_ID = "0b6c1e0e-6f1a-4b0e-9f1d-2d9d3a7c9a11";
  * 14-day window ends as 16 Mar starts (04:00Z, EDT).
  */
 const NOW = "2026-03-02T09:00:00.000Z";
+
+/** The service categories the tests below give technicians as specialties (D-121). */
+const SPECIALTY_CATEGORIES = [
+  "Air conditioning",
+  "Heat pumps",
+  "Deep cleaning",
+  "Dryers",
+  "Washing machines",
+] as const;
 const WINDOW_END = "2026-03-16T04:00:00.000Z";
 
 async function world(options: Parameters<typeof buildTestApp>[0] = {}) {
@@ -53,6 +62,10 @@ async function world(options: Parameters<typeof buildTestApp>[0] = {}) {
     name: "Alex Morgan",
   });
   const service = await createService(prisma, { name: "AC Diagnostic Visit" });
+  // A specialty must be a service category (D-121): one service for each category these tests use.
+  for (const category of SPECIALTY_CATEGORIES) {
+    await createService(prisma, { name: `${category} visit`, category });
+  }
   return {
     ...test,
     admin,
@@ -153,6 +166,7 @@ describe("access control", () => {
   const cases = [
     ["GET", BASE],
     ["GET", `${BASE}/assignable`],
+    ["GET", `${BASE}/specialty-options`],
     ["GET", one(MISSING_ID)],
     ["POST", BASE],
     ["PATCH", one(MISSING_ID)],
@@ -342,16 +356,16 @@ describe("creating a technician", () => {
       "Enter a valid email address, like name@example.com.",
     ],
     [
-      "nine specialties",
-      { name: "Jordan Lee", specialties: Array.from({ length: 9 }, (_, i) => `Tag ${String(i)}`) },
+      "twenty-one specialties",
+      { name: "Jordan Lee", specialties: Array.from({ length: 21 }, (_, i) => `Tag ${String(i)}`) },
       "specialties",
-      "Add no more than 8 specialties.",
+      "Add no more than 20 specialties.",
     ],
     [
-      "a 41-character specialty",
-      { name: "Jordan Lee", specialties: ["x".repeat(41)] },
+      "a 51-character specialty",
+      { name: "Jordan Lee", specialties: ["x".repeat(51)] },
       "specialties.0",
-      "The specialty must be 40 characters or fewer.",
+      "The specialty must be 50 characters or fewer.",
     ],
     [
       "notes over 1000 characters",
@@ -389,14 +403,21 @@ describe("creating a technician", () => {
     expect(await prisma.technician.count()).toBe(0);
   });
 
-  it("accepts the limits themselves: a 2-character name, 8 tags, 40-character tags, 1000 characters of notes", async () => {
+  it("accepts the limits themselves: a 2-character name, 20 tags, 50-character tags, 1000 characters of notes", async () => {
     const w = await world();
+    const longest = Array.from(
+      { length: 20 },
+      (_, i) => `${String(i).padStart(2, "0")}${"x".repeat(48)}`,
+    );
+    for (const category of longest) {
+      await createService(prisma, { category });
+    }
     const technician = await created(w, {
       name: "Jo",
-      specialties: Array.from({ length: 8 }, (_, i) => `${String(i)}${"x".repeat(39)}`),
+      specialties: longest,
       notes: "n".repeat(1000),
     });
-    expect(technician.specialties).toHaveLength(8);
+    expect(technician.specialties).toHaveLength(20);
     expect(technician.notes).toHaveLength(1000);
   });
 });

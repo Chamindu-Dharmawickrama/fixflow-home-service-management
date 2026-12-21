@@ -2,7 +2,7 @@
 
 The REST API is an Express 5 application in `apps/server`. This document lists the conventions every endpoint follows and the full endpoint reference. The conventions are implemented by the platform code in `apps/server/src` (see [ARCHITECTURE.md](ARCHITECTURE.md)); error codes, limits and the shared types live in `@fixflow/shared`.
 
-**Verified against the code.** The route index and the error catalogue below were checked mechanically: the index lists exactly the 84 routes the Express app registers (found by walking its router), with the access class and rate limit that the authorization test matrix (`apps/server/src/app.authorization.int.test.ts`) asserts for each one; the catalogue lists every code in `@fixflow/shared` (39) with the status the server answers it with.
+**Verified against the code.** The route index and the error catalogue below were checked mechanically: the index lists exactly the 94 routes the Express app registers (found by walking its router), with the access class and rate limit that the authorization test matrix (`apps/server/src/app.authorization.int.test.ts`) asserts for each one; the catalogue lists every code in `@fixflow/shared` (44) with the status the server answers it with.
 
 **Contents:** [1 Base URL](#1-base-url-and-transport) · [2 Request IDs](#2-request-ids) · [3 Envelopes](#3-response-envelopes) · [4 Errors](#4-status-codes-and-error-codes) · [5 Validation](#5-validation) · [6 Pagination](#6-pagination-and-sorting) · [7 Rate limiting](#7-rate-limiting) · [8 Headers and CORS](#8-security-headers-cors-and-limits) · [9 Authentication](#9-authentication-sessions-and-csrf) · [Route index](#route-index) · [Endpoint reference](#endpoint-reference)
 
@@ -101,6 +101,7 @@ Every error body has the shape in [section 3](#3-response-envelopes). Clients sw
 | `422` | `SERVICE_INACTIVE` | The service chosen for a request is not open to requests (unpublished, archived or unknown); `fieldErrors.serviceId`. Not the same as `SERVICE_UNAVAILABLE`, which is a `503`. |
 | `422` | `TECHNICIAN_INACTIVE` | The technician chosen for a job is inactive (`fieldErrors.technicianId`). |
 | `422` | `TECHNICIAN_NO_ACCESS` | The technician chosen for a job cannot sign in, so nobody could start or complete it (`fieldErrors.technicianId`). |
+| `422` | `TECHNICIAN_NOT_QUALIFIED` | The technician chosen for a job does not have the job's service category among their specialties (`fieldErrors.technicianId`). |
 | `403` | `TECHNICIAN_ONLY_ACTION` | An admin asked to start or complete a job: only the technician assigned to it can. |
 | `409` | `TECHNICIAN_ACCESS_EXISTS` | The technician already has sign-in access. |
 | `409` | `TECHNICIAN_ACCESS_MISSING` | The technician has no sign-in access yet, so there is nothing to change. |
@@ -304,6 +305,7 @@ Every route, with who may call it and the named rate limit that guards it (the `
 | **Technicians** | | |
 | `GET /admin/technicians` | Business admin | global only |
 | `GET /admin/technicians/assignable` | Business admin | global only |
+| `GET /admin/technicians/specialty-options` | Business admin | global only |
 | `GET /admin/technicians/:id` | Business admin | global only |
 | `POST /admin/technicians` | Business admin | `adminWrite` |
 | `PATCH /admin/technicians/:id` | Business admin | `adminWrite` |
@@ -538,6 +540,7 @@ A service is **active** (shown on the website, can be requested) when it is publ
 
 - **Auth:** business admin. **Limit:** `adminWrite`. **Body** (strict): any non-empty subset of the create fields, plus `isPublished` (publish or unpublish through the lifecycle rules) and `expectedStatus` (`PUBLISHED`, `UNPUBLISHED` or `ARCHIVED`: the state the caller loaded; a different current state is `409 STALE_STATE` with `details.currentStatus` and nothing changes).
 - **Rules:** validated on the values that would be stored. Making a service `FIXED` needs a price; switching it to `QUOTE_REQUIRED` **clears** the price (sending a price with it is `422`). `isPublished: true` on an archived service is `409 INVALID_STATE_TRANSITION`, and the whole request is refused. Asking for what already is (`isPublished: true` on a published service, a value equal to the stored one) is not an error: nothing is written and nothing is recorded. Archived services can still be edited. A slug that another service uses is `409 SLUG_TAKEN`. The write is conditional on the lifecycle state it read, so of two simultaneous opposite changes exactly one wins and the other is `409 STALE_STATE`.
+- **Renaming a category.** When `category` changes to another name (not only its case) and no other service still has the old one, the technicians with the old category among their specialties get the new name in the same transaction, each with a `technician.updated` history line (`changedFields: ["specialties"]`), so nobody loses the jobs of that category.
 - **`200`:** `{ "data": AdminServiceDto }`. Activity: `service.updated` (`metadata.changedFields`, names only) and/or `service.published` / `service.unpublished`.
 
 #### `POST /api/v1/admin/services/:id/archive` and `/restore`
@@ -899,7 +902,14 @@ The people the business schedules for jobs. A technician is a **resource record*
 
 #### `GET /api/v1/admin/technicians/assignable`
 
-- Who can be given a **new** assignment: **active technicians whose sign-in is on**, A to Z (only the technician on a job can start and complete it). Not paginated (a small company's team). `200`: `{ "data": [{ id, name, specialties, calendarColor }, …] }`. Nothing else is in it: no contact details, no notes. The scheduling dialog uses it; the scheduling endpoints re-check that the technician is active and can sign in.
+- Who can be given a **new** assignment: **active technicians whose sign-in is on**, A to Z (only the technician on a job can start and complete it). Not paginated (a small company's team).
+- **Query (strict):** `workOrderId` (optional, a UUID). With it, only the technicians who also have **the job's service category among their specialties** are listed (compared ignoring case and spacing).
+- **`200`:** `{ "data": [{ id, name, specialties, calendarColor }, …], "meta": { "serviceCategory": "Air conditioning" | null } }`. `serviceCategory` is the category the list was matched on, or `null` without `workOrderId`. Nothing else is in it: no contact details, no notes. The scheduling dialog uses it; the scheduling endpoints re-check that the technician is active, can sign in and has the category.
+- **Errors:** `404` for a `workOrderId` that is no job; `422` for one that is not a UUID or an unknown query key; `401`, `403`.
+
+#### `GET /api/v1/admin/technicians/specialty-options`
+
+- The specialties a technician can be given: the business's **service categories**, archived services included (their jobs still exist), each once (ignoring case and spacing, in the spelling of the first service in catalogue order), A to Z. `200`: `{ "data": ["Air conditioning", "Appliance repair", …] }`. The add and edit forms use it as their list of choices.
 - **Errors:** `401`, `403`.
 
 #### `GET /api/v1/admin/technicians/:id`
@@ -916,18 +926,19 @@ The people the business schedules for jobs. A technician is a **resource record*
   | `name` | required, 2 to 100 characters, one line, trimmed |
   | `phone` | optional; 7 to 15 digits with spaces, `+ - ( )` (the customer phone rule); blank or `null` stores nothing |
   | `email` | optional; a valid address, stored in lower case; blank or `null` stores nothing |
-  | `specialties` | optional list of at most 8 tags of at most 40 characters; spaces inside a tag are tidied and a repeated tag (ignoring case) is dropped, keeping the first spelling and the order |
+  | `specialties` | optional list of at most 20 **service categories** of at most 50 characters. Each must be a category of a service in the catalogue (archived ones count), matched ignoring case and spacing and stored in the category's own spelling; a repeat is dropped, keeping the order. Anything else is `422` |
   | `notes` | optional, at most 1000 characters, line breaks kept; **internal** |
   | `calendarColor` | optional, a palette key; without one the technician gets the colour the fewest others have |
 
   `isActive`, `id`, timestamps and any unknown key are `422`: a new technician is active, and the rest is the server's.
 - **`201`:** `{ "data": detail }`. In one transaction the technician is stored and `technician.created` is recorded on entity `TECHNICIAN` with the staff wording ("*Morgan Reyes added the technician "Jordan Lee".*"), no customer wording, and metadata `{ isActive: true }` only.
-- **Errors:** `422` with a `fieldErrors` entry per field (a tag is `specialties.0`, `specialties.1`, …); `401`, `403` (a customer, or a cross-origin write), `429`. After any refusal nothing is written.
+- **Errors:** `422` with a `fieldErrors` entry per field (a too-long item is `specialties.0`, `specialties.1`, …; a value that is not a service category is on `specialties`, "*“Heat pumps” is not a service category. Choose specialties from the list of your service categories.*"); `401`, `403` (a customer, or a cross-origin write), `429`. After any refusal nothing is written.
 
 #### `PATCH /api/v1/admin/technicians/:id`
 
 - **Auth:** admin. **Limit:** `adminWrite`. **Body (strict):** any subset of the fields above except `isActive` (a technician is switched with the two endpoints below, which record who did it), and at least one. A field sent as `null` or blank is cleared (`name` and `calendarColor` cannot be). Editing is allowed in both states.
 - **`200`:** `{ "data": detail }`. Only the fields whose value differs are written, so two admins changing different details do not undo each other. A body that changes nothing (the same values, only spaced differently) writes nothing, records nothing and still answers `200`. Otherwise `technician.updated` is recorded with the **names** of the changed fields (`changedFields`) in the wording ("*… updated the technician "Jordan Lee" (changed: specialties).*") and never the values, so contact details and notes stay out of the history.
+- **Specialties** are checked only when `specialties` is sent: an edit of other fields keeps a stored value that is no longer a category (an older free-text specialty), and sending the list replaces it, so such a value goes on the next edit of the list.
 - **Errors:** `404`; `422` (including an empty body, `isActive`, and the same field rules as `POST`); `401`, `403`, `429`.
 
 #### `POST /api/v1/admin/technicians/:id/deactivate` and `/activate`
@@ -966,7 +977,7 @@ A **work order** is what the UI calls a **job**: the operational record made fro
 
 **Overlap rule.** Two appointments overlap when each starts before the other ends: intervals are half-open, `[start, end)`, so one that ends the moment another starts is fine. Only jobs that hold a technician's time count: `SCHEDULED` and `IN_PROGRESS`. Other technicians' jobs, and jobs that are waiting, finished or cancelled, never block.
 
-**Error codes added:** `SCHEDULING_CONFLICT` (`409`), `TECHNICIAN_INACTIVE` and `TECHNICIAN_NO_ACCESS` (`422`), `TECHNICIAN_ONLY_ACTION` (`403`).
+**Error codes added:** `SCHEDULING_CONFLICT` (`409`), `TECHNICIAN_INACTIVE`, `TECHNICIAN_NO_ACCESS` and `TECHNICIAN_NOT_QUALIFIED` (`422`), `TECHNICIAN_ONLY_ACTION` (`403`).
 
 #### `POST /api/v1/admin/quotations/:id/work-order`
 
@@ -986,7 +997,7 @@ A **work order** is what the UI calls a **job**: the operational record made fro
 
 #### `GET /api/v1/admin/work-orders/:id`
 
-- **`200`:** `{ "data": job }` (`AdminWorkOrderDto`): `id`, `reference`, `status`, `statusLabel`, `scopeDescription`, `serviceId`, `serviceName`, `scheduledStart`, `scheduledEnd`, `technician` (`{ id, name, calendarColor, phone, email, isActive, canSignIn }` or `null`; `canSignIn` false means nobody can start or complete the job until the technician's access is back or the job is rescheduled), `customer` (`{ id, name, email, phone }`), `address` (with `accessNotes`, as it was when the request was made), `request` and `quotation` (`{ id, reference }`; the quotation also has `currencyCode`, `subtotal`, `discountAmount`, `taxRate`, `taxAmount`, `totalAmount` as decimal strings and its `lines`), `startedAt`, `completedAt`, `completionNote` (what the customer reads), `internalCompletionNote` (the team only), `cancelledAt`, `cancelReason` (the team only), `createdBy`, `createdAt`, `updatedAt`, `timeline` (the internal history with staff summaries, oldest first), `updates` (the technician's progress updates and issue reports, newest first: `{ id, kind: "PROGRESS" | "ISSUE", message, author: { name }, createdAt }`), `issueCount` and `availableActions`.
+- **`200`:** `{ "data": job }` (`AdminWorkOrderDto`): `id`, `reference`, `status`, `statusLabel`, `scopeDescription`, `serviceId`, `serviceName`, `scheduledStart`, `scheduledEnd`, `technician` (`{ id, name, calendarColor, phone, email, isActive, canSignIn }` or `null`; `canSignIn` false means nobody can start or complete the job until the technician's access is back or the job is rescheduled), `customer` (`{ id, name, email, phone }`), `address` (with `accessNotes`, as it was when the request was made), `request` (`{ id, reference, preferredDate, preferredWindow }`: the day, `YYYY-MM-DD`, and the window, `MORNING` 8–12, `AFTERNOON` 12–16 or `EVENING` 16–19 on the business's clocks, that the customer asked for; the scheduling dialog starts from them) and `quotation` (`{ id, reference }`; the quotation also has `currencyCode`, `subtotal`, `discountAmount`, `taxRate`, `taxAmount`, `totalAmount` as decimal strings and its `lines`), `startedAt`, `completedAt`, `completionNote` (what the customer reads), `internalCompletionNote` (the team only), `cancelledAt`, `cancelReason` (the team only), `createdBy`, `createdAt`, `updatedAt`, `timeline` (the internal history with staff summaries, oldest first), `updates` (the technician's progress updates and issue reports, newest first: `{ id, kind: "PROGRESS" | "ISSUE", message, author: { name }, createdAt }`), `issueCount` and `availableActions`.
 - **Errors:** `404`; `422` for an id that is not a UUID; `401`, `403`.
 
 #### `GET /api/v1/admin/work-orders/conflicts`
@@ -1008,7 +1019,7 @@ A **work order** is what the UI calls a **job**: the operational record made fro
 
   A status, a reference, a customer or any unknown key is `422`.
 - **Allowed from** `PENDING_SCHEDULING`, `NEEDS_RESCHEDULING` and `SCHEDULED`. In **one transaction**: the job's row is locked, then the technician's row is locked (`SELECT … FOR UPDATE`), the technician is checked, the technician's other `SCHEDULED`/`IN_PROGRESS` jobs are searched for an overlap, the status is changed by a conditional update, the history is written, and the customer is notified. Two schedulings of one technician therefore run one after the other: of two overlapping requests sent together **exactly one succeeds**. The email is queued and sent after the commit; a failing mail server never undoes the booking.
-- **Checks, in order:** the times make sense, `422` (`scheduledEnd` is after `scheduledStart`; at most 12 hours; the start is not more than 15 minutes before now; each message is on the field) → `404` → `409 STALE_STATE` (`details.currentStatus`) → `409 INVALID_STATE_TRANSITION` (a job that is in progress, completed or cancelled) → `422` for the reason → `422` for an unknown technician (on `technicianId`) → `422 TECHNICIAN_INACTIVE` (also on `technicianId`) → `422 TECHNICIAN_NO_ACCESS` (also on `technicianId`) → **`409 SCHEDULING_CONFLICT`** → `422` if nothing would change.
+- **Checks, in order:** the times make sense, `422` (`scheduledEnd` is after `scheduledStart`; at most 12 hours; the start is not more than 15 minutes before now; each message is on the field) → `404` → `409 STALE_STATE` (`details.currentStatus`) → `409 INVALID_STATE_TRANSITION` (a job that is in progress, completed or cancelled) → `422` for the reason → `422` for an unknown technician (on `technicianId`) → `422 TECHNICIAN_INACTIVE` (also on `technicianId`) → `422 TECHNICIAN_NO_ACCESS` (also on `technicianId`) → `422 TECHNICIAN_NOT_QUALIFIED` (the technician does not have the job's service category among their specialties, also on `technicianId`) → **`409 SCHEDULING_CONFLICT`** → `422` if nothing would change.
 - **`SCHEDULING_CONFLICT`** carries the message "*Jordan Lee is already booked for JOB-2026-00031 on Tue, Mar 3, 2026, 10:00 AM – 12:00 PM EST. Choose another time or technician.*" (the time on the business's clocks) and, in `details`, the first conflicting job: `conflictJobId`, `conflictReference`, `conflictStart`, `conflictEnd` (ISO instants) and `conflictCount`. The job is unchanged.
 - **`200`:** `{ "data": job }`. **History** (entity `WORK_ORDER`, with the request's id and the customer's id): `work_order.scheduled` ("*Morgan Reyes scheduled job JOB-… for … with Jordan Lee.*" / customer: "*We scheduled your visit for Tue, Mar 3, 2026, 10:00 AM – 12:00 PM EST.*"), or `work_order.rescheduled` ("*… rescheduled job JOB-… to … with … (was …). Reason: …*" / customer: "*We moved your visit to …*"), with metadata `workOrderReference`, `scheduledStart`, `scheduledEnd`, `technicianId` and, when there was an appointment, `previousScheduledStart`, `previousScheduledEnd` and `previousTechnicianId`. **The reason is in the staff line only**. **Notification** to the customer: `JOB_SCHEDULED` or `JOB_RESCHEDULED`, titled "*Visit for JOB-… scheduled*" / "*… rescheduled*", with the date and window and nothing else, linking to `/portal/jobs/:id`; and the `job-scheduled` or `job-rescheduled` email, with times in the business time zone. **Neither names the technician or the reason.** The **technician** is told in the app (no email): `JOB_ASSIGNED` ("*New job JOB-…*") for a first booking or a job given to them, `JOB_RESCHEDULED` for a new time, linking to `/technician/jobs/:id`; the technician a job was taken from gets `JOB_UNASSIGNED`, linking to `/technician`.
 - **Changing only the technician** (the same times, another technician) is recorded as `work_order.reassigned`, staff-only, and the customer is told nothing (their date and window did not change, and they never see a technician).
@@ -1090,7 +1101,7 @@ The signed-in technician's own side (`/api/v1/technician/*`). **Every endpoint n
 - **Query:** `from` and `to` (required) are days on the **business's calendar**, both inclusive, read in the business time zone whatever the zone of the caller or the server; `to` must not be before `from` and the span, both ends counted, is at most **42 days** (otherwise `422` with the message on `to`). `technicianId` (a UUID, optional) narrows the visits to one technician; an id that matches nobody gives no visits, not `404`. `includeUnbooked=true` also returns cancelled jobs and jobs that need a new time (they hold no technician's time); `false` or absent leaves them out; anything else is `422`.
 - **`200`:** `{ "data": { from, to, timeZone, items, truncated, needsScheduling, needsSchedulingTotal } }`.
   - `items`: the visits whose **start** falls in the range with status `SCHEDULED`, `IN_PROGRESS` or `COMPLETED` (plus the two above with the flag), earliest first, at most **500**; `truncated` is `true` when more matched. Each: `id`, `reference`, `status`, `statusLabel`, `start` and `end` (UTC instants), `technician` (`{ id, name, calendarColor }`), `customerName`, `serviceName`, `city`, `availableActions`. No address, phone, email or note is in it.
-  - `needsScheduling`: jobs in `PENDING_SCHEDULING` or `NEEDS_RESCHEDULING`, whatever the range and the technician, `NEEDS_RESCHEDULING` first and then the longest waiting, at most **20**; `needsSchedulingTotal` counts them all. Each: `id`, `reference`, `status`, `statusLabel`, `serviceName`, `customerName`, `city`, `scheduledStart` and `scheduledEnd` (the old appointment of a job that needs a new time, else `null`) and `technician` (or `null`).
+  - `needsScheduling`: jobs in `PENDING_SCHEDULING` or `NEEDS_RESCHEDULING`, whatever the range and the technician, `NEEDS_RESCHEDULING` first and then the longest waiting, at most **20**; `needsSchedulingTotal` counts them all. Each: `id`, `reference`, `status`, `statusLabel`, `serviceName`, `customerName`, `city`, `scheduledStart` and `scheduledEnd` (the old appointment of a job that needs a new time, else `null`), `technician` (or `null`), and `preferredDate` and `preferredWindow` (what the customer asked for on the request).
 - **Errors:** `401`, `403`, `422` (a missing or impossible date, `to` before `from`, more than 42 days, a bad `technicianId` or flag).
 - Rescheduling from the calendar is `PATCH /admin/work-orders/:id/schedule`, unchanged: the reason, the `409 SCHEDULING_CONFLICT` and the `409 STALE_STATE` behave as described there.
 

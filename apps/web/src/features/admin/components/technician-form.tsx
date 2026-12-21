@@ -3,7 +3,7 @@
 import { LIMITS } from "@fixflow/shared";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { useForm } from "react-hook-form";
 
 import { FormAlert } from "@/components/forms/form-alert";
 import { FormErrorSummary } from "@/components/forms/form-error-summary";
@@ -15,8 +15,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { describeApiError, isApiError } from "@/lib/api";
 
 import {
-  addSpecialties,
   formFieldForApiError,
+  sortSpecialties,
   TECHNICIAN_FIELD_LABELS,
   type TechnicianBody,
   technicianFormSchema,
@@ -24,7 +24,7 @@ import {
   toTechnicianBody,
 } from "../lib/technician-form";
 import { ColorPicker } from "./color-picker";
-import { SpecialtiesInput } from "./specialties-input";
+import { SpecialtiesPicker } from "./specialties-picker";
 
 export interface TechnicianFormProps {
   /** The form's accessible name: "Add technician", "Edit Jordan Lee". */
@@ -42,6 +42,8 @@ export interface TechnicianFormProps {
   savingText?: string | undefined;
   /** Editing: Save stays unavailable until something has changed, so a click always has an effect. */
   requireChange?: boolean | undefined;
+  /** The service categories a specialty is chosen from (D-121), A to Z. */
+  specialtyOptions: readonly string[];
 }
 
 const T = LIMITS.technician;
@@ -50,8 +52,9 @@ const T = LIMITS.technician;
  * A technician (FR-060): name, how to reach them, what they are good at, the colour of their jobs on
  * the calendar and private notes. It validates for early feedback, shows the API's messages beside
  * the fields, keeps what was typed after any failure and blocks a second submit while one is
- * pending. A specialty typed but not yet added is added on Save, so it is not lost. Notes are
- * internal: customers never see them.
+ * pending. Specialties are ticked from the service categories (D-121); one kept from before that is
+ * not a category is left out on Save, so Save is open for it even when nothing else changed. Notes
+ * are internal: customers never see them.
  */
 export function TechnicianForm({
   label,
@@ -61,6 +64,7 @@ export function TechnicianForm({
   submitLabel,
   savingText = "Saving technician…",
   requireChange = false,
+  specialtyOptions,
 }: TechnicianFormProps) {
   const [formError, setFormError] = useState<string | null>(null);
   const form = useForm<TechnicianFormValues>({
@@ -70,20 +74,15 @@ export function TechnicianForm({
     shouldFocusError: false,
   });
   const { errors, isDirty, isSubmitting, submitCount } = form.formState;
-  const specialtyDraft = useWatch({ control: form.control, name: "specialtyDraft" });
+  // Specialties kept from before that are not categories: saving drops them, so it is a change.
+  const hasUnknown =
+    sortSpecialties(initialValues.specialties, specialtyOptions).unknown.length > 0;
 
   const submit = form.handleSubmit(async (values) => {
     setFormError(null);
-
-    // A specialty that was typed but not added is part of what the person means to save.
-    const merged = addSpecialties(values.specialties, values.specialtyDraft);
-    if (merged.problem !== null) {
-      form.setError("specialties", { type: "validate", message: merged.problem });
-      return;
-    }
-
+    const { chosen } = sortSpecialties(values.specialties, specialtyOptions);
     try {
-      await onSubmit(toTechnicianBody({ ...values, specialties: merged.tags }));
+      await onSubmit(toTechnicianBody({ ...values, specialties: chosen }));
     } catch (error) {
       if (isApiError(error) && error.fieldErrors !== undefined) {
         applyApiFieldErrors(
@@ -151,7 +150,7 @@ export function TechnicianForm({
         name="email"
         label="Email address"
         idPrefix="technician-"
-        description="Optional. They cannot sign in; this is only so your team can reach them."
+        description="Optional. How your team reaches them. Sign-in access is given separately, on their page."
       >
         {(field) => (
           <Input
@@ -169,18 +168,15 @@ export function TechnicianForm({
         name="specialties"
         legend="Specialties"
         idPrefix="technician-"
-        description="What they work on, like “Heat pumps”. Optional; up to 8."
+        description="The service categories they work on. They are only offered for jobs of these."
       >
         {(field) => (
-          <SpecialtiesInput
+          <SpecialtiesPicker
             id={field.id}
-            tags={field.value}
-            onTagsChange={(tags) => {
-              field.onChange(tags);
-            }}
-            draft={specialtyDraft}
-            onDraftChange={(draft) => {
-              form.setValue("specialtyDraft", draft, { shouldDirty: true });
+            options={specialtyOptions}
+            value={field.value}
+            onChange={(specialties) => {
+              field.onChange(specialties);
             }}
             disabled={isSubmitting}
             aria-invalid={field["aria-invalid"]}
@@ -230,7 +226,7 @@ export function TechnicianForm({
         ) : null}
         <Button
           type="submit"
-          disabled={requireChange && !isDirty}
+          disabled={requireChange && !isDirty && !hasUnknown}
           loading={isSubmitting}
           loadingText={savingText}
         >

@@ -172,6 +172,40 @@ export interface AssignableTechnicianDto {
 }
 
 /**
+ * `GET /admin/technicians/assignable?workOrderId=…`: who can be given that job (D-121): active,
+ * able to sign in, and with the job's service category among their specialties. Without a job, every
+ * technician who is active and can sign in, and `serviceCategory` is `null`.
+ */
+export interface AssignableTechniciansResponse {
+  data: AssignableTechnicianDto[];
+  meta: {
+    /** The category of the job's service, which the technicians listed have as a specialty. */
+    serviceCategory: string | null;
+  };
+}
+
+/**
+ * `GET /admin/technicians/specialty-options`: the specialties a technician may be given, A to Z. They
+ * are the categories of the services in the catalogue (D-121), so a technician's specialty always
+ * names work the business takes on, and a job of that category can be given to them.
+ */
+export type TechnicianSpecialtyOptionsResponse = { data: string[] };
+
+/**
+ * A specialty or a category as it is compared (D-121): spaces made single, trimmed, ignoring case.
+ * "Air  conditioning " and "air conditioning" are the same category.
+ */
+export function specialtyKey(text: string): string {
+  return text.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/** Whether a technician with these specialties may be given a job of that service category (D-121). */
+export function hasSpecialty(specialties: readonly string[], category: string): boolean {
+  const wanted = specialtyKey(category);
+  return specialties.some((specialty) => specialtyKey(specialty) === wanted);
+}
+
+/**
  * `POST /admin/technicians`. Every field but the name may be left out; a blank phone, email or notes
  * is stored as nothing. Without a colour the technician gets the one the fewest others have.
  */

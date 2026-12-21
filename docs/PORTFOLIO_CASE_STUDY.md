@@ -78,7 +78,7 @@ The demo business, _CoolBreeze Home Services_, and everything in it are fictiona
 
 There are two roles, `BUSINESS_ADMIN` and `CUSTOMER`; technicians are records, not accounts. Every protected endpoint checks the role **and** the ownership, and a record that is not yours is a `404`, not a `403`, so ids cannot be probed. Customers' scoping always comes from the session, never from an id in the request. The admin role needs the stored role and a still-listed email on every request, so revoking access takes effect at once.
 
-_Evidence:_ an authorization matrix test walks Express's router, so a route added without an access rule fails the build; it probes all 93 routes as a visitor, a customer, an admin and a technician and then bursts each abuse-prone route against its rate limit. A second test reads every customer-facing response on the demo data and searches it for dozens of internal values taken from the database.
+_Evidence:_ an authorization matrix test walks Express's router, so a route added without an access rule fails the build; it probes all 94 routes as a visitor, a customer, an admin and a technician and then bursts each abuse-prone route against its rate limit. A second test reads every customer-facing response on the demo data and searches it for dozens of internal values taken from the database.
 
 ## Money is calculated on the server, with exact arithmetic
 

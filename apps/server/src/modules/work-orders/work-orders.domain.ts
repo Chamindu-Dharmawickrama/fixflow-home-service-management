@@ -279,6 +279,17 @@ export function technicianNoAccessError(technicianName: string): AppError {
   });
 }
 
+/**
+ * `422 TECHNICIAN_NOT_QUALIFIED` (D-121): the job's service category is not among the technician's
+ * specialties, so they are not offered for it and cannot be booked on it.
+ */
+export function technicianNotQualifiedError(technicianName: string, category: string): AppError {
+  const message = `${technicianName} does not have “${category}” among their specialties, so they cannot be given this job. Choose a technician who has it, or add it to their specialties first.`;
+  return new AppError(422, ErrorCode.TECHNICIAN_NOT_QUALIFIED, message, {
+    fieldErrors: { technicianId: message },
+  });
+}
+
 /** `422 TECHNICIAN_INACTIVE`: an inactive technician cannot be given new work (FR-061). */
 export function technicianInactiveError(technicianName: string): AppError {
   const message = `${technicianName} is inactive, so they cannot be given jobs. Choose another technician or reactivate them first.`;

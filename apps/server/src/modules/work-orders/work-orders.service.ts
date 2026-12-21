@@ -3,6 +3,7 @@ import {
   type AdminWorkOrderDto,
   type AdminWorkOrderListResponse,
   ErrorCode,
+  hasSpecialty,
   InvoiceStatus,
   NotificationType,
   QuotationStatus,
@@ -51,6 +52,7 @@ import {
   technicianInactiveError,
   technicianNoAccessError,
   technicianNotification,
+  technicianNotQualifiedError,
   validateSchedule,
 } from "./work-orders.domain.js";
 import {
@@ -539,6 +541,7 @@ export async function scheduleWorkOrder(
         scheduledStart: true,
         scheduledEnd: true,
         technicianId: true,
+        service: { select: { category: true } },
       },
     });
     if (input.expectedStatus !== job.status) {
@@ -565,6 +568,10 @@ export async function scheduleWorkOrder(
     }
     if (!technician.canSignIn) {
       throw technicianNoAccessError(technician.name);
+    }
+    // Read under the technician's lock, so an edit of their specialties cannot slip in between.
+    if (!hasSpecialty(technician.specialties, job.service.category)) {
+      throw technicianNotQualifiedError(technician.name, job.service.category);
     }
 
     const business = await loadBusiness(tx);

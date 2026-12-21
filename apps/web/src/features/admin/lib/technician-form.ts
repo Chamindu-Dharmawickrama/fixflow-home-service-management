@@ -4,6 +4,7 @@ import {
   isValidCustomerPhone,
   LIMITS,
   normalizeCustomerPhone,
+  specialtyKey,
   TECHNICIAN_COLORS,
   type TechnicianColor,
 } from "@fixflow/shared";
@@ -43,22 +44,16 @@ export const technicianFormSchema = z.object({
       (value) => value === "" || z.email().safeParse(value).success,
       "Enter a valid email address, like name@example.com.",
     ),
-  specialties: z
-    .array(
-      z
-        .string()
-        .max(
-          T.specialties.itemMaxLength,
-          `A specialty must be ${String(T.specialties.itemMaxLength)} characters or fewer.`,
-        ),
-    )
-    .max(T.specialties.maxItems, `Add no more than ${String(T.specialties.maxItems)} specialties.`),
   /**
-   * What has been typed in the "add a specialty" box and not yet added. It is part of the form so
-   * that saving takes it along (a tag typed but not added is not silently lost) and so that leaving
-   * the form warns about it; it is never sent as such.
+   * Service categories (D-121), ticked in a fixed list. A specialty kept from before that is not a
+   * category any more stays in the value until the form is saved, which leaves it out.
    */
-  specialtyDraft: z.string(),
+  specialties: z
+    .array(z.string())
+    .max(
+      T.specialties.maxItems,
+      `Choose no more than ${String(T.specialties.maxItems)} specialties.`,
+    ),
   notes: z
     .string()
     .trim()
@@ -76,7 +71,6 @@ export function emptyTechnicianValues(calendarColor: TechnicianColor): Technicia
     phone: "",
     email: "",
     specialties: [],
-    specialtyDraft: "",
     notes: "",
     calendarColor,
   };
@@ -88,7 +82,6 @@ export function technicianToFormValues(technician: AdminTechnicianDto): Technici
     phone: technician.phone ?? "",
     email: technician.email ?? "",
     specialties: [...technician.specialties],
-    specialtyDraft: "",
     notes: technician.notes ?? "",
     calendarColor: technician.calendarColor,
   };
@@ -131,43 +124,35 @@ export function formFieldForApiError(field: string): string {
   return field.startsWith("specialties.") ? "specialties" : field;
 }
 
-// ---- Adding specialties ----------------------------------------------------------------------
+// ---- Specialties from the service categories (D-121) -------------------------------------------
 
-export interface AddedSpecialties {
-  /** The list with every acceptable tag added. */
-  tags: string[];
-  /** Why the first unacceptable tag was left out, or `null` when all were added. */
-  problem: string | null;
-  /** The tags that could not be added, as text for the box to keep so they can be put right. */
-  rest: string;
+export interface SortedSpecialties {
+  /** The specialties that are categories, in the categories' own spelling and order. */
+  chosen: string[];
+  /** The ones that are not (kept from before the list was fixed): saving leaves them out. */
+  unknown: string[];
 }
 
-/**
- * Adds what was typed to the list of specialties. A comma (or a new line, from a paste) separates
- * several tags. Spaces inside a tag become one, a tag that is already in the list (ignoring case) is
- * not added twice, and the limits on the number and the length of tags are kept. The tags that could
- * be added are added; the first one that could not says why, and `rest` holds the ones left over.
- */
-export function addSpecialties(current: readonly string[], typed: string): AddedSpecialties {
-  const tags = [...current];
-  const left: string[] = [];
-  let problem: string | null = null;
+/** Sorts specialties into the categories they are and the ones that are not categories. */
+export function sortSpecialties(
+  specialties: readonly string[],
+  options: readonly string[],
+): SortedSpecialties {
+  const held = new Set(specialties.map(specialtyKey));
+  const known = new Set(options.map(specialtyKey));
+  return {
+    chosen: options.filter((option) => held.has(specialtyKey(option))),
+    unknown: specialties.filter((specialty) => !known.has(specialtyKey(specialty))),
+  };
+}
 
-  for (const part of typed.split(/[,\n]/)) {
-    const tag = part.replace(/\s+/g, " ").trim();
-    if (tag === "") continue;
-    if (tags.length >= T.specialties.maxItems) {
-      problem ??= `You can add up to ${String(T.specialties.maxItems)} specialties.`;
-      left.push(tag);
-    } else if (tag.length > T.specialties.itemMaxLength) {
-      problem ??= `A specialty can be up to ${String(T.specialties.itemMaxLength)} characters.`;
-      left.push(tag);
-    } else if (tags.some((existing) => existing.toLowerCase() === tag.toLowerCase())) {
-      problem ??= `“${tag}” is already in the list.`;
-      left.push(tag);
-    } else {
-      tags.push(tag);
-    }
-  }
-  return { tags, problem, rest: left.join(", ") };
+/** The specialties with one category ticked or unticked; the rest stay as they are. */
+export function toggleSpecialty(
+  specialties: readonly string[],
+  option: string,
+  checked: boolean,
+): string[] {
+  const key = specialtyKey(option);
+  const without = specialties.filter((specialty) => specialtyKey(specialty) !== key);
+  return checked ? [...without, option] : without;
 }

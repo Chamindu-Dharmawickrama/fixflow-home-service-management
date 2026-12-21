@@ -1,9 +1,13 @@
 "use client";
 
-import type { AssignableTechnicianDto, SchedulingConflictDto } from "@fixflow/shared";
+import type {
+  AssignableTechnicianDto,
+  AssignableTechniciansResponse,
+  SchedulingConflictDto,
+} from "@fixflow/shared";
 import { useEffect, useState } from "react";
 
-import { apiFetch, describeApiError } from "@/lib/api";
+import { apiFetch, apiFetchEnvelope, describeApiError } from "@/lib/api";
 
 import { type ConflictsRequest, conflictsRoute } from "./schedule-form";
 
@@ -33,26 +37,40 @@ function resolveLookup<T>(wantedKey: string | null, held: Loaded<T> | null): Loo
     : { status: "ready", value: held.value };
 }
 
+/** Who a job can be given to, and the service category they were chosen by. */
+export interface AssignableForJob {
+  technicians: AssignableTechnicianDto[];
+  /** The job's service category: every technician listed has it as a specialty (D-121). */
+  serviceCategory: string | null;
+}
+
 /**
- * The technicians who can be given a job (FR-061): active ones only, A to Z. Loaded each time the
- * dialog opens, so a technician deactivated a moment ago is not offered. `retry` asks again.
+ * The technicians who can be given this job (FR-061, D-121): active, able to sign in and with the
+ * job's service category among their specialties, A to Z. Loaded each time the dialog opens, so a
+ * technician deactivated a moment ago is not offered. `retry` asks again.
  */
-export function useAssignableTechnicians(): {
-  lookup: Lookup<AssignableTechnicianDto[]>;
+export function useAssignableTechnicians(workOrderId: string): {
+  lookup: Lookup<AssignableForJob>;
   retry: () => void;
 } {
   const [attempt, setAttempt] = useState(0);
-  const [held, setHeld] = useState<Loaded<AssignableTechnicianDto[]> | null>(null);
-  const key = String(attempt);
+  const [held, setHeld] = useState<Loaded<AssignableForJob> | null>(null);
+  const key = `${workOrderId}#${String(attempt)}`;
 
   useEffect(() => {
     const controller = new AbortController();
-    apiFetch<AssignableTechnicianDto[]>("/admin/technicians/assignable", {
-      signal: controller.signal,
-    }).then(
-      (value) => {
+    apiFetchEnvelope<AssignableTechniciansResponse>(
+      `/admin/technicians/assignable?workOrderId=${encodeURIComponent(workOrderId)}`,
+      { signal: controller.signal },
+    ).then(
+      (body) => {
         // A late answer (this look-up was replaced meanwhile) must not replace a newer one.
-        if (!controller.signal.aborted) setHeld({ key, value });
+        if (!controller.signal.aborted) {
+          setHeld({
+            key,
+            value: { technicians: body.data, serviceCategory: body.meta.serviceCategory },
+          });
+        }
       },
       (caught: unknown) => {
         if (controller.signal.aborted) return;
@@ -60,7 +78,7 @@ export function useAssignableTechnicians(): {
       },
     );
     return () => controller.abort();
-  }, [key]);
+  }, [key, workOrderId]);
 
   return { lookup: resolveLookup(key, held), retry: () => setAttempt((count) => count + 1) };
 }

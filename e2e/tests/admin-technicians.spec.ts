@@ -139,12 +139,11 @@ test.describe("adding, editing, deactivating and reactivating", () => {
       await dialog.getByLabel("Phone number").fill("(212) 555-0187");
       await dialog.getByLabel("Email address").fill(`casey.${tag}@coolbreeze.test`);
 
-      const specialty = dialog.getByLabel("Add a specialty");
-      await specialty.fill("Heat pumps");
-      await specialty.press("Enter");
-      await specialty.fill("Diagnostics");
-      await dialog.getByRole("button", { name: "Add", exact: true }).click();
-      await expect(dialog.getByText("2 of 8")).toBeVisible();
+      // Specialties are ticked from the service categories; there is nothing to type (D-121).
+      const specialties = dialog.getByRole("group", { name: "Specialties" });
+      await expect(specialties.getByRole("textbox")).toHaveCount(0);
+      await specialties.getByRole("checkbox", { name: "Air conditioning" }).check();
+      await specialties.getByRole("checkbox", { name: "Electrical" }).check();
       await dialog.getByRole("radio", { name: "Teal" }).check();
       await dialog.getByLabel("Notes").fill("Added by the end-to-end test.");
 
@@ -160,7 +159,7 @@ test.describe("adding, editing, deactivating and reactivating", () => {
       isActive: true,
       calendarColor: "teal",
       phone: "(212) 555-0187",
-      specialties: ["Heat pumps", "Diagnostics"],
+      specialties: ["Air conditioning", "Electrical"],
       notes: "Added by the end-to-end test.",
     });
     const id = created?.id ?? "";
@@ -171,7 +170,7 @@ test.describe("adding, editing, deactivating and reactivating", () => {
       await openTechnician(page, id);
       await expect(statusBadge(page, name)).toHaveAttribute("data-status", "ACTIVE");
       await expect(statusBadge(page, name)).toHaveText("Active");
-      await expect(page.getByText("Heat pumps")).toBeVisible();
+      await expect(page.getByText("Air conditioning", { exact: true })).toBeVisible();
       await expect(page.getByText("Teal")).toBeVisible();
       await expect(page.getByRole("heading", { level: 3, name: "No upcoming jobs" })).toBeVisible();
       await expect(page.getByRole("link", { name: "(212) 555-0187" })).toHaveAttribute(
@@ -191,20 +190,19 @@ test.describe("adding, editing, deactivating and reactivating", () => {
       const save = dialog.getByRole("button", { name: "Save changes" });
       await expect(save).toBeDisabled();
 
-      await dialog.getByRole("button", { name: "Remove Heat pumps" }).click();
-      await dialog.getByLabel("Add a specialty").fill("Dryers");
-      await dialog.getByLabel("Add a specialty").press("Enter");
+      await dialog.getByRole("checkbox", { name: "Air conditioning" }).uncheck();
+      await dialog.getByRole("checkbox", { name: "Cleaning" }).check();
       await expect(save).toBeEnabled();
       await save.click();
 
       await expect(dialog).toBeHidden();
       await expect(toast(page, "Changes saved")).toBeVisible();
-      // The page now shows the new list, and the old tag is gone.
-      await expect(page.getByText("Dryers")).toBeVisible();
-      await expect(page.getByText("Diagnostics")).toBeVisible();
-      await expect(page.getByText("Heat pumps")).toHaveCount(0);
+      // The page now shows the new list, and the category taken off is gone.
+      await expect(page.getByText("Cleaning", { exact: true })).toBeVisible();
+      await expect(page.getByText("Electrical", { exact: true })).toBeVisible();
+      await expect(page.getByText("Air conditioning", { exact: true })).toHaveCount(0);
     });
-    expect((await technicianNamed(name))?.specialties).toEqual(["Diagnostics", "Dryers"]);
+    expect((await technicianNamed(name))?.specialties).toEqual(["Cleaning", "Electrical"]);
     expect((await technicianNamed(name))?.phone).toBe("(212) 555-0187");
     expect((await eventsAbout(id)).map((event) => event.action)).toEqual([
       "technician.created",
@@ -593,27 +591,23 @@ test.describe("keyboard", () => {
     await expect(addButton(page)).toBeFocused();
   });
 
-  test("adds a specialty with Enter without sending the form, and removes it from the keyboard", async ({
-    page,
-  }) => {
+  test("ticks and unticks a specialty with Space, without sending the form", async ({ page }) => {
     await loginAs(page, "admin");
     await openList(page);
     await addButton(page).click();
     const dialog = sheet(page, "Add technician");
 
     await dialog.getByLabel(/^Name/).fill("Casey Keyboard");
-    const specialty = dialog.getByLabel("Add a specialty");
-    await specialty.fill("Heat pumps");
-    await specialty.press("Enter");
-    // Still on the list with the sheet open: Enter added the tag and did not save.
+    const specialty = dialog.getByRole("checkbox", { name: "Cleaning" });
+    await specialty.focus();
+    await page.keyboard.press("Space");
+    await expect(specialty).toBeChecked();
+    // Still on the list with the sheet open: Space ticked the box and did not save.
     await expect(dialog).toBeVisible();
     expect(page.url()).toMatch(/\/app\/technicians$/);
-    await expect(dialog.getByText("1 of 8")).toBeVisible();
 
-    await dialog.getByRole("button", { name: "Remove Heat pumps" }).focus();
-    await page.keyboard.press("Enter");
-    await expect(dialog.getByText("0 of 8")).toBeVisible();
-    // Focus went back to the box rather than being lost.
+    await page.keyboard.press("Space");
+    await expect(specialty).not.toBeChecked();
     await expect(specialty).toBeFocused();
   });
 });

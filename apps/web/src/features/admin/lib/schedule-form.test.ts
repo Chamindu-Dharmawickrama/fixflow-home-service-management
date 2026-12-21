@@ -9,16 +9,19 @@ import {
   DEFAULT_START_TIME,
   describeJobTime,
   describeMove,
+  describePreference,
   describeSlot,
   durationChoices,
   formatDuration,
   initialScheduleValues,
   mapServerFieldErrors,
+  preferenceIsAhead,
   reasonProblem,
   resolveSchedule,
   type ScheduleFormValues,
   toScheduleBody,
   validateScheduleForm,
+  windowStartTime,
 } from "./schedule-form";
 
 const NEW_YORK = "America/New_York";
@@ -66,6 +69,85 @@ describe("formatDuration", () => {
     [1, "1 minute"],
   ])("writes %i minutes as %s", (minutes, text) => {
     expect(formatDuration(minutes)).toBe(text);
+  });
+});
+
+describe("the customer's preferred day and window (D-121)", () => {
+  const MORNING_ON_THE_5TH = { date: "2026-03-05", window: "MORNING" } as const;
+  // 09:00 in New York on 2 March.
+  const MONDAY_MORNING = new Date("2026-03-02T14:00:00.000Z");
+
+  it("starts a visit when the window opens", () => {
+    expect(windowStartTime("MORNING")).toBe("08:00");
+    expect(windowStartTime("AFTERNOON")).toBe("12:00");
+    expect(windowStartTime("EVENING")).toBe("16:00");
+  });
+
+  it("says the day and the window in words", () => {
+    expect(describePreference(MORNING_ON_THE_5TH)).toBe(
+      "Thursday, March 5, 2026, Morning (8:00 AM – 12:00 PM)",
+    );
+  });
+
+  it("is ahead until the window opens, on the business's clocks", () => {
+    expect(preferenceIsAhead(MORNING_ON_THE_5TH, NEW_YORK, MONDAY_MORNING)).toBe(true);
+    // 07:59 and 08:00 in New York on the 5th (EST, UTC-5).
+    expect(
+      preferenceIsAhead(MORNING_ON_THE_5TH, NEW_YORK, new Date("2026-03-05T12:59:00.000Z")),
+    ).toBe(true);
+    expect(
+      preferenceIsAhead(MORNING_ON_THE_5TH, NEW_YORK, new Date("2026-03-05T13:00:00.000Z")),
+    ).toBe(false);
+  });
+
+  it("fills a job never booked from the customer's day and window", () => {
+    expect(
+      initialScheduleValues(
+        {
+          rescheduling: false,
+          scheduledStart: null,
+          scheduledEnd: null,
+          technicianId: null,
+          preference: MORNING_ON_THE_5TH,
+        },
+        NEW_YORK,
+        MONDAY_MORNING,
+      ),
+    ).toEqual({
+      date: "2026-03-05",
+      startTime: "08:00",
+      duration: String(DEFAULT_DURATION_MINUTES),
+      technicianId: "",
+      reason: "",
+    });
+  });
+
+  it("does not fill a day that has passed, nor a job that had a time before", () => {
+    const passed = initialScheduleValues(
+      {
+        rescheduling: false,
+        scheduledStart: null,
+        scheduledEnd: null,
+        technicianId: null,
+        preference: MORNING_ON_THE_5TH,
+      },
+      NEW_YORK,
+      new Date("2026-03-06T14:00:00.000Z"),
+    );
+    expect(passed).toMatchObject({ date: "", startTime: DEFAULT_START_TIME });
+
+    const neededANewTime = initialScheduleValues(
+      {
+        rescheduling: false,
+        scheduledStart: "2026-03-03T15:00:00.000Z",
+        scheduledEnd: "2026-03-03T17:00:00.000Z",
+        technicianId: null,
+        preference: MORNING_ON_THE_5TH,
+      },
+      NEW_YORK,
+      MONDAY_MORNING,
+    );
+    expect(neededANewTime).toMatchObject({ date: "", startTime: DEFAULT_START_TIME });
   });
 });
 

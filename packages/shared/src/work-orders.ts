@@ -1,6 +1,6 @@
 import type { AdminTimelineEventDto, CustomerTimelineEventDto } from "./activity.js";
 import type { PaginatedResponse } from "./api.js";
-import { WorkOrderStatus, WorkOrderUpdateKind } from "./enums.js";
+import { type PreferredWindow, WorkOrderStatus, WorkOrderUpdateKind } from "./enums.js";
 import type { CustomerJobInvoiceLinkDto, JobInvoiceLinkDto } from "./invoices.js";
 import { LIMITS } from "./limits.js";
 import type { QuotationLineDto } from "./quotations.js";
@@ -280,6 +280,16 @@ export interface AdminWorkOrderSourceDto {
   reference: string;
 }
 
+/**
+ * The request the job was made from, with the day and window the customer asked for. The scheduling
+ * dialog starts a first booking from them (D-121).
+ */
+export interface AdminWorkOrderRequestDto extends AdminWorkOrderSourceDto {
+  /** The day the customer asked for, `YYYY-MM-DD` on the business's calendar. */
+  preferredDate: string;
+  preferredWindow: PreferredWindow;
+}
+
 /** The accepted quotation, with the lines that say what was agreed. */
 export interface AdminWorkOrderQuotationDto extends AdminWorkOrderSourceDto {
   currencyCode: string;
@@ -312,7 +322,7 @@ export interface AdminWorkOrderDto {
   customer: AdminWorkOrderCustomerDto;
   /** The service address as it was when the request was made, with the access notes. */
   address: RequestAddressDto;
-  request: AdminWorkOrderSourceDto;
+  request: AdminWorkOrderRequestDto;
   quotation: AdminWorkOrderQuotationDto;
   /** The job's invoice that is not void, or `null` when there is none (T20). */
   invoice: JobInvoiceLinkDto | null;

@@ -28,6 +28,8 @@ import { TechnicianForm } from "./technician-form";
 export type TechnicianSheetProps = {
   /** The button that opens the sheet; focus returns to it when the sheet closes. */
   trigger: ReactNode;
+  /** The service categories a specialty is chosen from (D-121). */
+  specialtyOptions: readonly string[];
 } & (
   | {
       mode: "create";
@@ -48,7 +50,7 @@ export type TechnicianSheetProps = {
  * has said so, and a failure keeps the sheet open with what was typed.
  */
 export function TechnicianSheet(props: TechnicianSheetProps) {
-  const { trigger } = props;
+  const { trigger, specialtyOptions } = props;
   const router = useRouter();
   const [open, setOpen] = useState(false);
 
@@ -62,7 +64,7 @@ export function TechnicianSheet(props: TechnicianSheetProps) {
       });
       setOpen(false);
       toast.success(`“${created.name}” was added`, {
-        description: "They can now be given jobs.",
+        description: "Give them sign-in access on their page so they can be given jobs.",
       });
       router.push(adminTechnicianPath(created.id));
       return;
@@ -108,7 +110,7 @@ export function TechnicianSheet(props: TechnicianSheetProps) {
           <SheetTitle className="break-words">{title}</SheetTitle>
           <SheetDescription className="text-ink-secondary">
             {technician === undefined
-              ? "Technicians are records your team schedules. They don't sign in."
+              ? "Their details and the service categories they work on. Sign-in access is given on their page once they are added."
               : "Change their details or calendar colour. Their jobs are not affected."}
           </SheetDescription>
         </SheetHeader>
@@ -122,6 +124,7 @@ export function TechnicianSheet(props: TechnicianSheetProps) {
           submitLabel={technician === undefined ? "Add technician" : "Save changes"}
           savingText={technician === undefined ? "Adding technician…" : "Saving changes…"}
           requireChange={technician !== undefined}
+          specialtyOptions={specialtyOptions}
         />
       </SheetContent>
     </Sheet>

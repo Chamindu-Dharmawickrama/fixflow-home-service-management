@@ -121,6 +121,14 @@ export const setTechnicianPasswordBodySchema = z.strictObject({
 
 export type SetTechnicianPasswordInput = z.output<typeof setTechnicianPasswordBodySchema>;
 
+/**
+ * `GET /admin/technicians/assignable?workOrderId=…`: with a job, only the technicians who have its
+ * service's category among their specialties (D-121).
+ */
+export const assignableTechniciansQuerySchema = z.strictObject({
+  workOrderId: z.uuid({ error: "The job id must be a valid id." }).optional(),
+});
+
 export const technicianIdParamsSchema = z.object({
   id: z.uuid({ error: "The technician id must be a valid id." }),
 });

@@ -7,6 +7,7 @@ import {
   type ServiceCatalogueState,
   serviceCatalogueState,
   slugify,
+  specialtyKey,
 } from "@fixflow/shared";
 
 import type { AppDeps } from "../../deps.js";
@@ -18,6 +19,8 @@ import { escapeLikePattern } from "../../lib/sql-like.js";
 import { buildActivitySummaries } from "../activity/activity.domain.js";
 import { recordActivity } from "../activity/activity.service.js";
 import type { AuthContext } from "../auth/auth.types.js";
+import { renameSpecialty } from "../technicians/technicians.service.js";
+import { listServiceCategories } from "../technicians/technicians.specialties.js";
 import {
   actionForPublishFlag,
   applyTransition,
@@ -399,11 +402,38 @@ export async function updateService(
       if (action !== undefined) {
         await recordLifecycleEvent(tx, auth, actor, updated, action, state);
       }
+      await followCategoryRename(tx, auth, actor, row.category, updated.category);
       return toAdminServiceDto(updated, currencyCode);
     });
   } catch (error) {
     throw isUniqueViolation(error) ? slugTaken() : error;
   }
+}
+
+/**
+ * Technicians' specialties are service categories (D-121). When a service's category is renamed and
+ * no service has the old one any more, the technicians who had it get the new one, so they are still
+ * offered for that work. Only the spelling changing ("cleaning" to "Cleaning") renames nothing: the
+ * two are the same category. When another service keeps the old category, nothing changes.
+ */
+async function followCategoryRename(
+  tx: DbClient,
+  auth: AuthContext,
+  actor: string,
+  before: string,
+  after: string,
+): Promise<void> {
+  const fromKey = specialtyKey(before);
+  const toKey = specialtyKey(after);
+  if (fromKey === toKey) {
+    return;
+  }
+  const categories = await listServiceCategories(tx);
+  if (categories.some((category) => specialtyKey(category) === fromKey)) {
+    return;
+  }
+  const to = categories.find((category) => specialtyKey(category) === toKey) ?? after;
+  await renameSpecialty(tx, auth, actor, { from: before, to });
 }
 
 function recordLifecycleEvent(

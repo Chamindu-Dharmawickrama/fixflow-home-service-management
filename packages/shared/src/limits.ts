@@ -80,7 +80,11 @@ export const LIMITS = {
    * customer rule above (`customerPhone`): a person's number is a person's number.
    */
   technician: {
-    specialties: { maxItems: 8, itemMaxLength: 40 },
+    /**
+     * Specialties are chosen from the service categories (D-121), so a specialty is as long as a
+     * category can be; a technician may have every category a small business offers.
+     */
+    specialties: { maxItems: 20, itemMaxLength: 50 },
     /** Internal: never in a customer-facing shape. */
     notes: { maxLength: 1000 },
     search: { maxLength: 100 },

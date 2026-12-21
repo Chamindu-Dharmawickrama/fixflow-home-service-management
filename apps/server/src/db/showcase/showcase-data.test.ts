@@ -1,7 +1,7 @@
-import { LIMITS } from "@fixflow/shared";
+import { hasSpecialty, LIMITS, specialtyKey } from "@fixflow/shared";
 import { describe, expect, it } from "vitest";
 
-import { DEMO_ACCOUNTS, DEMO_SERVICES } from "../seed-data.js";
+import { DEMO_ACCOUNTS, DEMO_SERVICES, DEMO_TECHNICIANS } from "../seed-data.js";
 import {
   DEMO_CUSTOMER_EXTRAS,
   PLANS,
@@ -69,6 +69,33 @@ describe("the showcase stories", () => {
       if (plan.schedule !== undefined) {
         expect(Object.keys(TECHNICIAN_NAMES), plan.label).toContain(plan.schedule.technician);
       }
+    }
+  });
+
+  it("gives every technician only service categories as specialties (D-121)", () => {
+    const categories = new Set(DEMO_SERVICES.map((service) => specialtyKey(service.category)));
+    for (const technician of [...DEMO_TECHNICIANS, SHOWCASE_TECHNICIAN]) {
+      const specialties = technician.specialties as readonly string[];
+      expect(specialties.length, technician.name).toBeGreaterThan(0);
+      for (const specialty of specialties) {
+        expect(categories, technician.name).toContain(specialtyKey(specialty));
+      }
+    }
+  });
+
+  it("books each job with a technician who has its service's category (D-121)", () => {
+    const specialtiesOf = new Map<string, readonly string[]>(
+      [...DEMO_TECHNICIANS, SHOWCASE_TECHNICIAN].map((technician) => [
+        technician.name,
+        technician.specialties as readonly string[],
+      ]),
+    );
+    for (const plan of PLANS) {
+      if (plan.schedule === undefined) continue;
+      const category = DEMO_SERVICES.find((service) => service.slug === plan.service)?.category;
+      const name = TECHNICIAN_NAMES[plan.schedule.technician];
+      expect(category, plan.label).toBeDefined();
+      expect(hasSpecialty(specialtiesOf.get(name) ?? [], category ?? ""), plan.label).toBe(true);
     }
   });
 

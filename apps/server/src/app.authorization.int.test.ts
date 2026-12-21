@@ -120,6 +120,7 @@ const MATRIX: Record<string, MatrixEntry> = {
   "POST /api/v1/admin/customers/:id/notes": { access: "admin", limit: "adminWrite" },
   "GET /api/v1/admin/technicians": { access: "admin" },
   "GET /api/v1/admin/technicians/assignable": { access: "admin" },
+  "GET /api/v1/admin/technicians/specialty-options": { access: "admin" },
   "GET /api/v1/admin/technicians/:id": { access: "admin" },
   "POST /api/v1/admin/technicians": { access: "admin", limit: "adminWrite" },
   "PATCH /api/v1/admin/technicians/:id": { access: "admin", limit: "adminWrite" },

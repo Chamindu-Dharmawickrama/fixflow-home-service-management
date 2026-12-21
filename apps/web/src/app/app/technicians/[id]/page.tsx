@@ -1,4 +1,8 @@
-import { type AdminTechnicianDto, technicianState } from "@fixflow/shared";
+import {
+  type AdminTechnicianDto,
+  type TechnicianSpecialtyOptionsResponse,
+  technicianState,
+} from "@fixflow/shared";
 import { SearchX } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -60,10 +64,14 @@ async function TechnicianContent({ params }: TechnicianPageProps) {
 
   let technician: AdminTechnicianDto;
   let timeZone: string;
+  let specialtyOptions: TechnicianSpecialtyOptionsResponse["data"];
   try {
-    [technician, { timeZone }] = await Promise.all([
+    [technician, { timeZone }, specialtyOptions] = await Promise.all([
       serverApiGet<AdminTechnicianDto>(`/admin/technicians/${encodeURIComponent(id)}`),
       getPublicSettings(),
+      serverApiGet<TechnicianSpecialtyOptionsResponse["data"]>(
+        "/admin/technicians/specialty-options",
+      ),
     ]);
   } catch (error) {
     // 404 (not there) and 422 (not an id) both mean there is nothing to show.
@@ -100,7 +108,7 @@ async function TechnicianContent({ params }: TechnicianPageProps) {
             Added <DateTimeText value={technician.createdAt} timeZone={timeZone} display="date" />
           </span>
         }
-        actions={<TechnicianActions technician={technician} />}
+        actions={<TechnicianActions technician={technician} specialtyOptions={specialtyOptions} />}
       />
 
       {technician.isActive ? null : (

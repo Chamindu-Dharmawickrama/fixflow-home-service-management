@@ -13,10 +13,15 @@ import {
   requestStatusOf,
   seededTechnician,
   uniqueFutureDay,
+  withDatabaseQuery,
   workOrderById,
   workOrderOf,
 } from "../fixtures/jobs.js";
-import { deleteTechniciansTagged, newTechnicianTag } from "../fixtures/technicians.js";
+import {
+  deleteTechniciansTagged,
+  insertSigningInTechnician,
+  newTechnicianTag,
+} from "../fixtures/technicians.js";
 import { loginAs } from "../support/auth.js";
 import { WEB_URL } from "../support/env.js";
 import { readOutbox, waitForEmailTo } from "../support/outbox.js";
@@ -63,6 +68,65 @@ async function openAcceptedRequest(page: Page, request: { id: string; reference:
   await expectHydrated(create);
   return create;
 }
+
+test("the scheduling dialog starts from the customer's day and window, and offers only technicians with the job's category", async ({
+  page,
+}) => {
+  await useViewport(page, 1440);
+  // One tag each: a technician's sign-in email is made from its tag.
+  const tag = newTechnicianTag();
+  const otherTag = newTechnicianTag();
+  tags.push(tag, otherTag);
+  const cleaner = await insertSigningInTechnician(tag, {
+    name: `Robin Clean ${tag}`,
+    specialties: ["Cleaning"],
+  });
+  const coolingOnly = await insertSigningInTechnician(otherTag, {
+    name: `Avery Cool ${otherTag}`,
+    specialties: ["Air conditioning"],
+  });
+  const customer = await createCustomerAccount({ name: `Morgan Preference ${tag}` });
+  const { request } = await createAcceptedQuotationFor(customer.id, {
+    serviceName: "Home Deep Cleaning",
+  });
+  // The customer asked for the afternoon of a day ahead (the request form's choice).
+  const day = uniqueFutureDay();
+  await withDatabaseQuery((prisma) =>
+    prisma.serviceRequest.update({
+      where: { id: request.id },
+      data: { preferredDate: new Date(`${day}T00:00:00.000Z`), preferredWindow: "AFTERNOON" },
+    }),
+  );
+  await loginAs(page, "admin");
+
+  const create = await openAcceptedRequest(page, request);
+  await create.click();
+  await expect(page).toHaveURL(JOB_PATH, { timeout: NAVIGATION_TIMEOUT });
+  const dialog = await dialogReady(page, cleaner.name);
+
+  // Only technicians with "Cleaning" are offered: the air-conditioning technician is not.
+  const choices = dialog.getByLabel(/^Technician/);
+  await expect(choices.locator("option", { hasText: coolingOnly.name })).toHaveCount(0);
+  await expect(
+    dialog.getByText(/have “Cleaning” among their specialties are listed/),
+  ).toBeVisible();
+
+  // The date and start time begin at the customer's choice: that day, when the afternoon opens.
+  await expect(dialog.getByLabel(/^Date/)).toHaveValue(day);
+  await expect(dialog.getByLabel(/^Start time/)).toHaveValue("12:00");
+  await expect(dialog.getByTestId("customer-preference")).toContainText(
+    "Afternoon (12:00 PM – 4:00 PM), so the date and start time begin there.",
+  );
+
+  await fillSchedule(dialog, { technician: cleaner.name });
+  await expect(conflictCheck(dialog)).toContainText(`${cleaner.name} is free at that time.`);
+  await dialog.getByRole("button", { name: "Schedule visit" }).click();
+  await expect(dialog).toBeHidden({ timeout: NAVIGATION_TIMEOUT });
+
+  const job = await workOrderOf(request.id);
+  expect(job).toMatchObject({ status: "SCHEDULED", technicianId: cleaner.id });
+  expect(job?.scheduledStart?.toISOString()).toBe(instantAt(day, "12:00").toISOString());
+});
 
 test("an admin creates a job from an accepted quotation, schedules it with Jordan Lee, and the customer is told", async ({
   browser,

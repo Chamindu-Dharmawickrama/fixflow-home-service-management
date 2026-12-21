@@ -10,7 +10,7 @@ import {
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { disconnectTestPrisma, getTestPrisma, resetDatabase } from "../../test/db.js";
-import { createTechnician } from "../../test/fixtures.js";
+import { createTechnician, FIXTURE_SERVICE_CATEGORY } from "../../test/fixtures.js";
 import { bodyOf, expectApiError } from "../../test/http.js";
 import { dataOf } from "../../test/quotation-world.js";
 import {
@@ -536,7 +536,7 @@ describe("GET /technician/profile", () => {
       name: "Jordan Lee",
       phone: "(212) 555-0151",
       email: "jordan.lee@coolbreeze.test",
-      specialties: [],
+      specialties: [FIXTURE_SERVICE_CATEGORY],
       isActive: true,
       signInEmail: "jordan@tech.example.test",
       assignedJobCount: 1,

@@ -64,6 +64,7 @@ describe("ErrorCode", () => {
         "TECHNICIAN_ONLY_ACTION",
         "TECHNICIAN_ACCESS_EXISTS",
         "TECHNICIAN_ACCESS_MISSING",
+        "TECHNICIAN_NOT_QUALIFIED",
       ].sort(),
     );
   });

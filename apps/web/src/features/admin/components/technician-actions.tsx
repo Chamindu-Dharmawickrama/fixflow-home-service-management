@@ -15,6 +15,8 @@ import { TechnicianSheet } from "./technician-sheet";
 
 export interface TechnicianActionsProps {
   technician: AdminTechnicianDto;
+  /** The service categories a specialty is chosen from, for the edit sheet (D-121). */
+  specialtyOptions: readonly string[];
 }
 
 /**
@@ -25,7 +27,7 @@ export interface TechnicianActionsProps {
  * no confirmation; it shows it is working, and says if it could not. Nothing is announced as done
  * until the server has said so.
  */
-export function TechnicianActions({ technician }: TechnicianActionsProps) {
+export function TechnicianActions({ technician, specialtyOptions }: TechnicianActionsProps) {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [reactivating, setReactivating] = useState(false);
@@ -77,6 +79,7 @@ export function TechnicianActions({ technician }: TechnicianActionsProps) {
         <TechnicianSheet
           mode="edit"
           technician={technician}
+          specialtyOptions={specialtyOptions}
           trigger={
             <Button variant="outline">
               <Pencil aria-hidden="true" />

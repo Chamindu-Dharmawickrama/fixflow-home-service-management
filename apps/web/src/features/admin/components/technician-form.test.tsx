@@ -11,6 +11,9 @@ import {
 } from "../lib/technician-form";
 import { TechnicianForm } from "./technician-form";
 
+/** The service categories a specialty is ticked from (D-121). */
+const OPTIONS = ["Air conditioning", "Appliance repair", "Cleaning"];
+
 const onSubmit = vi.fn<(body: unknown) => Promise<void>>();
 const onCancel = vi.fn();
 
@@ -31,6 +34,7 @@ function renderForm(
       onSubmit={onSubmit}
       onCancel={onCancel}
       submitLabel="Add technician"
+      specialtyOptions={OPTIONS}
       {...props}
     />,
   );
@@ -47,13 +51,13 @@ describe("what the form shows", () => {
     expect(field(/^Name/)).toBeRequired();
     expect(field("Phone number")).toBeInTheDocument();
     expect(field("Email address")).toBeInTheDocument();
-    expect(field("Add a specialty")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /Specialties/ })).toBeInTheDocument();
     expect(screen.getByRole("group", { name: /Calendar colour/ })).toBeInTheDocument();
     expect(field("Notes")).toBeInTheDocument();
     expect(
       screen.getByText("Only you and your team can see this. Customers never do."),
     ).toBeVisible();
-    expect(screen.getByText(/They cannot sign in/)).toBeVisible();
+    expect(screen.getByText(/Sign-in access is given separately, on their page/)).toBeVisible();
   });
 
   it("offers every colour with its name, and starts on the one it was given", () => {
@@ -194,14 +198,17 @@ describe("when the server says no", () => {
     expect(save()).toBeEnabled();
   });
 
-  it("shows an error about one tag on the specialties", async () => {
+  it("shows the server's message about the specialties on the group", async () => {
     const user = userEvent.setup();
     onSubmit.mockRejectedValue(
       new ApiError({
         status: 422,
         code: "VALIDATION_ERROR",
         message: "Check the highlighted fields.",
-        fieldErrors: { "specialties.1": "The specialty must be 40 characters or fewer." },
+        fieldErrors: {
+          specialties:
+            "“Heat pumps” is not a service category. Choose specialties from the list of your service categories.",
+        },
       }),
     );
     renderForm({ initialValues: filled });
@@ -209,9 +216,7 @@ describe("when the server says no", () => {
     await user.click(save());
 
     const group = screen.getByRole("group", { name: "Specialties" });
-    expect(
-      await within(group).findByText("The specialty must be 40 characters or fewer."),
-    ).toBeVisible();
+    expect(await within(group).findByText(/“Heat pumps” is not a service category/)).toBeVisible();
   });
 
   it("shows a failure that is not about a field above the form", async () => {
@@ -229,144 +234,101 @@ describe("when the server says no", () => {
   });
 });
 
-describe("specialties", () => {
-  it("adds a tag with Enter, without submitting the form, and empties the box", async () => {
+describe("specialties, ticked from the service categories (D-121)", () => {
+  const box = (name: string) => screen.getByRole("checkbox", { name });
+
+  it("offers each category as a box to tick, and nothing to type", () => {
+    renderForm();
+
+    const group = screen.getByRole("group", { name: "Specialties" });
+    expect(
+      within(group)
+        .getAllByRole("checkbox")
+        .map((checkbox) => checkbox.getAttribute("aria-checked") === "true"),
+    ).toEqual([false, false, false]);
+    for (const option of OPTIONS) {
+      expect(box(option)).toBeInTheDocument();
+    }
+    expect(within(group).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The service categories they work on. They are only offered for jobs of these.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("sends the ticked categories, in the catalogue's order", async () => {
     const user = userEvent.setup();
     renderForm({ initialValues: { ...emptyTechnicianValues("blue"), name: "Jordan Lee" } });
 
-    await user.type(field("Add a specialty"), "Heat pumps{Enter}");
-
-    expect(onSubmit).not.toHaveBeenCalled();
-    expect(screen.getByText("Heat pumps")).toBeVisible();
-    expect(field("Add a specialty")).toHaveValue("");
-    expect(screen.getByText("1 of 8")).toBeVisible();
-  });
-
-  it("submits the form on Enter when nothing is waiting to be added", async () => {
-    const user = userEvent.setup();
-    renderForm({ initialValues: { ...emptyTechnicianValues("blue"), name: "Jordan Lee" } });
-
-    await user.type(field("Add a specialty"), "{Enter}");
-
-    await waitFor(() => {
-      expect(onSubmit).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  it("adds a tag with a comma or the Add button, and several from a pasted list", async () => {
-    const user = userEvent.setup();
-    renderForm();
-
-    await user.type(field("Add a specialty"), "Dryers,");
-    await user.type(field("Add a specialty"), "Diagnostics");
-    await user.click(screen.getByRole("button", { name: "Add" }));
-    await user.click(field("Add a specialty"));
-    await user.paste("Heat pumps, Air conditioning");
-    await user.click(screen.getByRole("button", { name: "Add" }));
-
-    const tags = within(screen.getByRole("list")).getAllByRole("listitem");
-    expect(tags.map((tag) => tag.textContent)).toEqual([
-      "Dryers",
-      "Diagnostics",
-      "Heat pumps",
-      "Air conditioning",
-    ]);
-  });
-
-  it("keeps Add unavailable until there is something to add", async () => {
-    const user = userEvent.setup();
-    renderForm();
-    const add = screen.getByRole("button", { name: "Add" });
-
-    expect(add).toBeDisabled();
-    await user.type(field("Add a specialty"), "   ");
-    expect(add).toBeDisabled();
-    await user.type(field("Add a specialty"), "Dryers");
-    expect(add).toBeEnabled();
-  });
-
-  it("does not add a tag twice, and says so in words", async () => {
-    const user = userEvent.setup();
-    renderForm({
-      initialValues: { ...emptyTechnicianValues("blue"), specialties: ["Heat pumps"] },
-    });
-
-    await user.type(field("Add a specialty"), "heat PUMPS{Enter}");
-
-    expect(await screen.findByText("“heat PUMPS” is already in the list.")).toBeVisible();
-    expect(screen.getAllByRole("listitem")).toHaveLength(1);
-    // It stays in the box, to be changed.
-    expect(field("Add a specialty")).toHaveValue("heat PUMPS");
-  });
-
-  it("removes a tag with the button named after it", async () => {
-    const user = userEvent.setup();
-    renderForm({
-      initialValues: { ...emptyTechnicianValues("blue"), specialties: ["Heat pumps", "Dryers"] },
-    });
-
-    await user.click(screen.getByRole("button", { name: "Remove Heat pumps" }));
-
-    expect(screen.queryByText("Heat pumps")).not.toBeInTheDocument();
-    expect(screen.getByText("Dryers")).toBeVisible();
-    expect(screen.getByText("1 of 8")).toBeVisible();
-  });
-
-  it("stops at eight and says why", async () => {
-    const user = userEvent.setup();
-    renderForm({
-      initialValues: {
-        ...emptyTechnicianValues("blue"),
-        specialties: Array.from({ length: 8 }, (_, i) => `Tag ${String(i + 1)}`),
-      },
-    });
-
-    expect(field("Add a specialty")).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
-    expect(screen.getByText("8 of 8")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Remove Tag 8" }));
-    expect(field("Add a specialty")).toBeEnabled();
-  });
-
-  it("takes a tag that was typed but not added along when saving, so it is not lost", async () => {
-    const user = userEvent.setup();
-    renderForm({
-      initialValues: {
-        ...emptyTechnicianValues("blue"),
-        name: "Jordan Lee",
-        specialties: ["Dryers"],
-      },
-    });
-
-    await user.type(field("Add a specialty"), "Heat pumps");
+    await user.click(box("Cleaning"));
+    await user.click(box("Air conditioning"));
+    expect(box("Cleaning")).toBeChecked();
     await user.click(save());
 
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledTimes(1);
     });
     expect(onSubmit).toHaveBeenCalledWith(
-      expect.objectContaining({ specialties: ["Dryers", "Heat pumps"] }),
+      expect.objectContaining({ specialties: ["Air conditioning", "Cleaning"] }),
     );
   });
 
-  it("does not save when the waiting tag cannot be added, and says what is wrong beside the tags", async () => {
+  it("unticks a category", async () => {
     const user = userEvent.setup();
     renderForm({
       initialValues: {
         ...emptyTechnicianValues("blue"),
         name: "Jordan Lee",
-        specialties: ["Heat pumps"],
+        specialties: ["Cleaning"],
       },
     });
 
-    await user.type(field("Add a specialty"), "heat pumps");
+    expect(box("Cleaning")).toBeChecked();
+    await user.click(box("Cleaning"));
     await user.click(save());
 
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ specialties: [] }));
+    });
+  });
+
+  it("names a stored specialty that is not a category and leaves it out on save, even with nothing else changed", async () => {
+    const user = userEvent.setup();
+    renderForm({
+      label: "Edit Jordan Lee",
+      submitLabel: "Save changes",
+      requireChange: true,
+      initialValues: {
+        ...emptyTechnicianValues("blue"),
+        name: "Jordan Lee",
+        specialties: ["Heat pumps", "cleaning", "Diagnostics"],
+      },
+    });
+
+    expect(box("Cleaning")).toBeChecked();
+    expect(screen.getByRole("note")).toHaveTextContent(
+      "Not a service category, so removed when you save: Heat pumps, Diagnostics.",
+    );
+    const saveChanges = screen.getByRole("button", { name: "Save changes" });
+    expect(saveChanges).toBeEnabled();
+    await user.click(saveChanges);
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ specialties: ["Cleaning"] }));
+    });
+  });
+
+  it("says where categories come from when there are none yet", () => {
+    renderForm({ specialtyOptions: [] });
+
     const group = screen.getByRole("group", { name: "Specialties" });
-    expect(
-      await within(group).findAllByText("“heat pumps” is already in the list."),
-    ).not.toHaveLength(0);
-    expect(onSubmit).not.toHaveBeenCalled();
+    expect(within(group).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(group).getByText(/There are no service categories yet/)).toBeVisible();
+    expect(within(group).getByRole("link", { name: "the service catalogue" })).toHaveAttribute(
+      "href",
+      "/app/settings/services",
+    );
   });
 });
 
@@ -378,7 +340,7 @@ describe("editing", () => {
         name: "Jordan Lee",
         phone: "(212) 555-0151",
         email: "jordan.lee@coolbreeze.test",
-        specialties: ["Heat pumps"],
+        specialties: ["Cleaning"],
         notes: "Senior technician.",
         calendarColor: "rose",
       } as never),
@@ -388,7 +350,8 @@ describe("editing", () => {
     expect(field("Phone number")).toHaveValue("(212) 555-0151");
     expect(field("Email address")).toHaveValue("jordan.lee@coolbreeze.test");
     expect(field("Notes")).toHaveValue("Senior technician.");
-    expect(screen.getByText("Heat pumps")).toBeVisible();
+    expect(screen.getByRole("checkbox", { name: "Cleaning" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Air conditioning" })).not.toBeChecked();
     expect(screen.getByRole("radio", { name: "Rose" })).toBeChecked();
   });
 });

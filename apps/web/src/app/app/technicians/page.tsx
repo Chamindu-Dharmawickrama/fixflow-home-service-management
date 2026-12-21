@@ -1,4 +1,7 @@
-import type { AdminTechnicianListResponse } from "@fixflow/shared";
+import type {
+  AdminTechnicianListResponse,
+  TechnicianSpecialtyOptionsResponse,
+} from "@fixflow/shared";
 import { Plus } from "lucide-react";
 import type { Metadata } from "next";
 import { Suspense } from "react";
@@ -23,7 +26,7 @@ import {
 } from "@/features/admin/lib/technicians";
 import { PageSkeleton } from "@/features/auth/components/area-skeleton";
 import { loadErrorState } from "@/features/catalogue/components/load-error";
-import { serverApiGetEnvelope } from "@/lib/api/server";
+import { serverApiGet, serverApiGetEnvelope } from "@/lib/api/server";
 import { getPublicSettings } from "@/lib/settings";
 import { buildHref, type SearchParamsInput } from "@/lib/url";
 
@@ -38,7 +41,9 @@ export const instant = false;
 
 /**
  * The technicians (IA-A10, FR-060): the people the business schedules for jobs, who is active and
- * who is not, and what each has coming up. They are records, not users: they cannot sign in. The tab,
+ * who is not, and what each has coming up. A technician signs in once the admin gives them access
+ * (D-120), and is offered for the jobs of their specialties, chosen from the service categories
+ * (D-121). The tab,
  * search and order live in the address (D-40). A row opens the technician's page.
  */
 export default function TechniciansPage({
@@ -59,12 +64,16 @@ async function TechniciansContent({ searchParams }: { searchParams: Promise<Sear
 
   let list: AdminTechnicianListResponse;
   let timeZone: string;
+  let specialtyOptions: TechnicianSpecialtyOptionsResponse["data"];
   try {
-    [list, { timeZone }] = await Promise.all([
+    [list, { timeZone }, specialtyOptions] = await Promise.all([
       serverApiGetEnvelope<AdminTechnicianListResponse>(
         `/admin/technicians?${toTechniciansApiQueryString(query)}`,
       ),
       getPublicSettings(),
+      serverApiGet<TechnicianSpecialtyOptionsResponse["data"]>(
+        "/admin/technicians/specialty-options",
+      ),
     ]);
   } catch (error) {
     return loadErrorState({
@@ -87,6 +96,7 @@ async function TechniciansContent({ searchParams }: { searchParams: Promise<Sear
     <TechnicianSheet
       mode="create"
       suggestedColor={suggestedColor}
+      specialtyOptions={specialtyOptions}
       trigger={
         <Button>
           <Plus aria-hidden="true" />
@@ -100,7 +110,7 @@ async function TechniciansContent({ searchParams }: { searchParams: Promise<Sear
     <>
       <PageHeader
         title="Technicians"
-        description="The people you schedule for jobs. They are records for your team, not accounts: technicians don't sign in."
+        description="The people you schedule for jobs. Each is offered for the jobs of their specialties once they can sign in."
         actions={addTechnician}
       />
 

@@ -1,4 +1,4 @@
-import type { WorkOrderStatus } from "./enums.js";
+import type { PreferredWindow, WorkOrderStatus } from "./enums.js";
 import type { WorkOrderAction, WorkOrderTechnicianRefDto } from "./work-orders.js";
 
 /**
@@ -59,6 +59,9 @@ export interface CalendarWaitingJobDto {
   scheduledEnd: string | null;
   /** The technician it had, if any, to start the dialog from. */
   technician: WorkOrderTechnicianRefDto | null;
+  /** The day (`YYYY-MM-DD`) and window the customer asked for: a first booking starts from them (D-121). */
+  preferredDate: string;
+  preferredWindow: PreferredWindow;
 }
 
 export interface CalendarDto {

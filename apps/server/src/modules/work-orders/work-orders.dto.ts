@@ -12,6 +12,7 @@ import {
 } from "@fixflow/shared";
 
 import type { Prisma } from "../../generated/prisma/client.js";
+import { toDateOnly } from "../../lib/date-only.js";
 import {
   type InvoiceViewContext,
   JOB_INVOICE_SELECT,
@@ -134,7 +135,17 @@ export function toCalendarItem(row: AdminListRow): CalendarItemDto | null {
 }
 
 /** A job waiting for a time, as the calendar's side panel lists it. */
-export function toCalendarWaitingJob(row: AdminListRow): CalendarWaitingJobDto {
+/** A waiting job on the calendar also carries the day and window the customer asked for (D-121). */
+export const CALENDAR_WAITING_SELECT = {
+  ...ADMIN_LIST_SELECT,
+  request: { select: { preferredDate: true, preferredWindow: true } },
+} as const satisfies Prisma.WorkOrderSelect;
+
+export type CalendarWaitingRow = Prisma.WorkOrderGetPayload<{
+  select: typeof CALENDAR_WAITING_SELECT;
+}>;
+
+export function toCalendarWaitingJob(row: CalendarWaitingRow): CalendarWaitingJobDto {
   return {
     id: row.id,
     reference: row.reference,
@@ -146,6 +157,8 @@ export function toCalendarWaitingJob(row: AdminListRow): CalendarWaitingJobDto {
     scheduledStart: row.scheduledStart?.toISOString() ?? null,
     scheduledEnd: row.scheduledEnd?.toISOString() ?? null,
     technician: technicianRef(row.technician),
+    preferredDate: toDateOnly(row.request.preferredDate),
+    preferredWindow: row.request.preferredWindow,
   };
 }
 
@@ -185,7 +198,7 @@ export const ADMIN_DETAIL_SELECT = {
   },
   customer: { select: { id: true, phone: true, user: { select: { name: true, email: true } } } },
   updates: WORK_ORDER_UPDATES_SELECT,
-  request: { select: { id: true, reference: true } },
+  request: { select: { id: true, reference: true, preferredDate: true, preferredWindow: true } },
   // The invoice that is not void: at most one (a partial unique index), so the job's link is this row.
   invoices: { where: { status: { not: "VOID" } }, select: JOB_INVOICE_SELECT, take: 1 },
   quotation: {
@@ -263,7 +276,12 @@ export function toAdminWorkOrderDto(
       phone: customer.phone,
     },
     address: toAddress(row),
-    request: { id: row.request.id, reference: row.request.reference },
+    request: {
+      id: row.request.id,
+      reference: row.request.reference,
+      preferredDate: toDateOnly(row.request.preferredDate),
+      preferredWindow: row.request.preferredWindow,
+    },
     quotation: {
       id: quotation.id,
       reference: quotation.reference,

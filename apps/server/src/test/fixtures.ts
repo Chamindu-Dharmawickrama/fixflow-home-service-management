@@ -85,6 +85,9 @@ export function createAddress(
   });
 }
 
+/** The category every fixture service has, and every fixture technician has as a specialty (D-121). */
+export const FIXTURE_SERVICE_CATEGORY = "General";
+
 export function createService(
   prisma: PrismaClient,
   overrides: Partial<Prisma.ServiceUncheckedCreateInput> = {},
@@ -94,7 +97,7 @@ export function createService(
     data: {
       name: `Fixture Service ${n}`,
       slug: `fixture-service-${n}`,
-      category: "General",
+      category: FIXTURE_SERVICE_CATEGORY,
       shortDescription: "A fixture service.",
       fullDescription: "A fixture service used only by tests.",
       pricingMode: "QUOTE_REQUIRED",
@@ -237,7 +240,15 @@ export async function createTechnician(
           ...(options.passwordHash !== undefined && { passwordHash: options.passwordHash }),
         });
   return prisma.technician.create({
-    data: { name, calendarColor: "blue", ...overrides, userId: user?.id ?? null },
+    data: {
+      name,
+      calendarColor: "blue",
+      // The category of {@link createService}'s services, so a fixture technician can be given a
+      // fixture job (D-121: only a technician with the job's category can be booked on it).
+      specialties: [FIXTURE_SERVICE_CATEGORY],
+      ...overrides,
+      userId: user?.id ?? null,
+    },
   });
 }
 

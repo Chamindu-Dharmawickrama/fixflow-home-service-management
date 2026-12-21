@@ -51,7 +51,7 @@ async function team() {
     name: `Jordan Lee ${tag}`,
     phone: "(212) 555-0151",
     email: `jordan.lee.${tag}@coolbreeze.test`,
-    specialties: ["Air conditioning", "Heat pumps", "Diagnostics"],
+    specialties: ["Air conditioning"],
     notes: "Senior technician. Takes the diagnostic visits first thing in the morning.",
     calendarColor: "blue",
   });
@@ -59,12 +59,12 @@ async function team() {
     name: `Sam Okafor ${tag}`,
     phone: "(212) 555-0162",
     email: `sam.okafor.${tag}@coolbreeze.test`,
-    specialties: ["Washing machines", "Dryers", "Electrical safety"],
+    specialties: ["Appliance repair", "Electrical"],
     calendarColor: "green",
   });
   const inactive = await insertTechnician(tag, {
     name: `Taylor Brooks ${tag}`,
-    specialties: ["Deep cleaning"],
+    specialties: ["Cleaning"],
     calendarColor: "amber",
     isActive: false,
   });
@@ -137,10 +137,8 @@ for (const width of [360, 1440]) {
 
       await sheet.getByLabel(/^Name/).fill("Riley Chen");
       await sheet.getByLabel("Phone number").fill("(212) 555-0187");
-      await sheet.getByLabel("Add a specialty").fill("Heat pumps");
-      await sheet.getByLabel("Add a specialty").press("Enter");
-      await sheet.getByLabel("Add a specialty").fill("Gas safety");
-      await sheet.getByRole("button", { name: "Add", exact: true }).click();
+      await sheet.getByRole("checkbox", { name: "Air conditioning" }).check();
+      await sheet.getByRole("checkbox", { name: "Electrical" }).check();
       await sheet.getByRole("radio", { name: "Purple" }).check();
       await shoot(page, width, "add-sheet-filled");
     });

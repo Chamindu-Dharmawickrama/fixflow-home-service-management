@@ -437,6 +437,9 @@ describe("GET /admin/calendar: jobs waiting for a time", () => {
       scheduledStart: "2026-03-03T15:00:00.000Z",
       scheduledEnd: "2026-03-03T16:00:00.000Z",
       technician: { id: w.sam.id, name: "Sam Ortiz", calendarColor: "green" },
+      // The day and window the customer asked for, from the fixture request.
+      preferredDate: "2026-11-10",
+      preferredWindow: "MORNING",
     });
     expect(result.needsScheduling[1]).toMatchObject({
       status: WorkOrderStatus.PENDING_SCHEDULING,

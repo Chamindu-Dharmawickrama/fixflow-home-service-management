@@ -57,6 +57,7 @@ export interface JobActionsProps {
     | "customer"
     | "invoice"
     | "availableActions"
+    | "request"
   >;
   /** The business time zone (IANA), from the settings. */
   timeZone: string;
@@ -258,6 +259,7 @@ export function JobActions({ job, timeZone, openSchedule }: JobActionsProps) {
             scheduledEnd: job.scheduledEnd,
             technicianId: job.technician?.id ?? null,
             customerName,
+            preference: { date: job.request.preferredDate, window: job.request.preferredWindow },
           }}
           onScheduled={(saved) => {
             closeSchedule(false);

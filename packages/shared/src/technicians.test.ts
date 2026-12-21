@@ -5,7 +5,9 @@ import * as shared from "./index.js";
 import { LIMITS } from "./limits.js";
 import {
   ADMIN_TECHNICIAN_SORT_FIELDS,
+  hasSpecialty,
   isTechnicianColor,
+  specialtyKey,
   TECHNICIAN_ACTIVE_FILTERS,
   TECHNICIAN_AVAILABILITY_DAYS,
   TECHNICIAN_COLORS,
@@ -63,7 +65,7 @@ describe("technician constants", () => {
   });
 
   it("limits the tags, the notes and the search (the prompt's numbers)", () => {
-    expect(LIMITS.technician.specialties).toEqual({ maxItems: 8, itemMaxLength: 40 });
+    expect(LIMITS.technician.specialties).toEqual({ maxItems: 20, itemMaxLength: 50 });
     expect(LIMITS.technician.notes.maxLength).toBe(1000);
     expect(LIMITS.technician.search.maxLength).toBe(100);
     // The name follows a person's name: 2 to 100 characters.
@@ -80,5 +82,29 @@ describe("technicianState", () => {
   it("is offered from the package entry point", () => {
     expect(shared.technicianState).toBe(technicianState);
     expect(shared.TechnicianState).toEqual({ ACTIVE: "ACTIVE", INACTIVE: "INACTIVE" });
+  });
+});
+
+describe("specialties chosen from the service categories (D-121)", () => {
+  it("compares a specialty and a category ignoring case and extra spaces", () => {
+    expect(specialtyKey("  Air   conditioning ")).toBe("air conditioning");
+    expect(hasSpecialty(["Cleaning", "Air conditioning"], "air  conditioning")).toBe(true);
+    expect(hasSpecialty(["CLEANING"], "Cleaning")).toBe(true);
+  });
+
+  it("does not match a different or a partial category", () => {
+    expect(hasSpecialty(["Air conditioning"], "Air")).toBe(false);
+    expect(hasSpecialty(["Appliance repair"], "Electrical")).toBe(false);
+    expect(hasSpecialty([], "Cleaning")).toBe(false);
+  });
+
+  it("lets a specialty be as long as a service category", () => {
+    expect(LIMITS.technician.specialties.itemMaxLength).toBe(LIMITS.service.category.maxLength);
+  });
+
+  it("is offered from the package entry point", () => {
+    expect(shared.hasSpecialty).toBe(hasSpecialty);
+    expect(shared.specialtyKey).toBe(specialtyKey);
+    expect(shared.ErrorCode.TECHNICIAN_NOT_QUALIFIED).toBe("TECHNICIAN_NOT_QUALIFIED");
   });
 });

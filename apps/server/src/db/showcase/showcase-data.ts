@@ -207,7 +207,7 @@ export const SHOWCASE_TECHNICIAN = {
   name: "Casey Nguyen",
   phone: "(212) 555-0184",
   email: "casey.nguyen@coolbreeze.test",
-  specialties: ["Electrical safety", "Appliance repair", "Fault finding"],
+  specialties: ["Electrical", "Appliance repair"],
   notes: "Qualified electrician. Writes the inspection reports.",
   calendarColor: "purple",
 } as const;

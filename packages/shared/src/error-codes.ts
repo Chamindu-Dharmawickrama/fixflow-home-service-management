@@ -122,6 +122,13 @@ export const ErrorCode = {
   TECHNICIAN_ACCESS_EXISTS: "TECHNICIAN_ACCESS_EXISTS",
   /** 409 — the technician has no sign-in access yet, so there is nothing to change. */
   TECHNICIAN_ACCESS_MISSING: "TECHNICIAN_ACCESS_MISSING",
+
+  // Specialties from the service categories (D-121)
+  /**
+   * 422 — the technician chosen for a job does not have the job's service category among their
+   * specialties, so they are not offered for it and cannot be booked on it (D-121).
+   */
+  TECHNICIAN_NOT_QUALIFIED: "TECHNICIAN_NOT_QUALIFIED",
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

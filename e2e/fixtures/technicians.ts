@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 
+import { DEMO_SERVICES } from "../../apps/server/src/db/seed-data.js";
 import type { Prisma } from "../../apps/server/src/generated/prisma/client.js";
 import { hashPassword } from "../../apps/server/src/lib/password.js";
 import { createTechnician } from "../../apps/server/src/test/fixtures.js";
@@ -14,6 +15,15 @@ import { createJobFor, type InsertedJob } from "./customers.js";
  * Every technician a spec makes carries a unique tag in its name, so the specs (which run in
  * parallel on one database) find their own people again and clean up only those.
  */
+
+/**
+ * The categories of the seeded services, each once. A fixture technician has them all as
+ * specialties unless a spec says otherwise, so they are offered for any seeded job: a job is only
+ * offered to a technician with its service's category (D-121).
+ */
+export const SEEDED_CATEGORIES: readonly string[] = [
+  ...new Set(DEMO_SERVICES.map((service) => service.category)),
+];
 
 /** A word no other test or run shares. */
 export function newTechnicianTag(): string {
@@ -30,7 +40,11 @@ export async function insertTechnician(
   overrides: Partial<Prisma.TechnicianUncheckedCreateInput> = {},
 ) {
   return withDatabase((prisma) =>
-    createTechnician(prisma, { name: `Casey Brooks ${tag}`, ...overrides }),
+    createTechnician(prisma, {
+      name: `Casey Brooks ${tag}`,
+      specialties: [...SEEDED_CATEGORIES],
+      ...overrides,
+    }),
   );
 }
 
@@ -47,7 +61,7 @@ export async function insertSigningInTechnician(
   const technician = await withDatabase((prisma) =>
     createTechnician(
       prisma,
-      { name: `Casey Brooks ${tag}`, ...overrides },
+      { name: `Casey Brooks ${tag}`, specialties: [...SEEDED_CATEGORIES], ...overrides },
       { signIn: "active", signInEmail: signIn.email, passwordHash },
     ),
   );

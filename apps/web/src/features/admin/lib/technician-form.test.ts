@@ -2,13 +2,14 @@ import type { AdminTechnicianDto } from "@fixflow/shared";
 import { describe, expect, it } from "vitest";
 
 import {
-  addSpecialties,
   emptyTechnicianValues,
   formFieldForApiError,
+  sortSpecialties,
   TECHNICIAN_FIELD_LABELS,
   technicianFormSchema,
   type TechnicianFormValues,
   technicianToFormValues,
+  toggleSpecialty,
   toTechnicianBody,
 } from "./technician-form";
 
@@ -17,7 +18,6 @@ const VALID: TechnicianFormValues = {
   phone: "(212) 555-0151",
   email: "jordan.lee@coolbreeze.test",
   specialties: ["Air conditioning", "Heat pumps"],
-  specialtyDraft: "",
   notes: "Senior technician.",
   calendarColor: "blue",
 };
@@ -66,14 +66,11 @@ describe("technicianFormSchema", () => {
     });
   });
 
-  it("allows eight specialties and no more, each up to 40 characters", () => {
-    const eight = Array.from({ length: 8 }, (_, i) => `Tag ${String(i)}`);
-    expect(messagesFor({ specialties: eight })).toEqual({});
-    expect(messagesFor({ specialties: [...eight, "Tag 8"] })).toEqual({
-      specialties: "Add no more than 8 specialties.",
-    });
-    expect(messagesFor({ specialties: ["x".repeat(41)] })).toEqual({
-      "specialties.0": "A specialty must be 40 characters or fewer.",
+  it("allows twenty specialties and no more (they are ticked from the categories, D-121)", () => {
+    const twenty = Array.from({ length: 20 }, (_, i) => `Category ${String(i)}`);
+    expect(messagesFor({ specialties: twenty })).toEqual({});
+    expect(messagesFor({ specialties: [...twenty, "Category 20"] })).toEqual({
+      specialties: "Choose no more than 20 specialties.",
     });
   });
 
@@ -105,7 +102,6 @@ describe("toTechnicianBody", () => {
         phone: "  (212)   555-0151 ",
         email: " Jordan.Lee@CoolBreeze.test ",
         specialties: [" Heat pumps ", "  ", "Dryers"],
-        specialtyDraft: "ignored here",
         notes: "  Takes the early visits.  ",
         calendarColor: "green",
       }),
@@ -123,12 +119,6 @@ describe("toTechnicianBody", () => {
       notes: null,
     });
   });
-
-  it("never sends the draft of the specialties box", () => {
-    expect(toTechnicianBody({ ...VALID, specialtyDraft: "Half-typed" })).not.toHaveProperty(
-      "specialtyDraft",
-    );
-  });
 });
 
 describe("technicianToFormValues", () => {
@@ -141,13 +131,12 @@ describe("technicianToFormValues", () => {
     calendarColor: "rose",
   } as AdminTechnicianDto;
 
-  it("shows a missing phone number and notes as empty boxes, and starts with an empty draft", () => {
+  it("shows a missing phone number and notes as empty boxes", () => {
     expect(technicianToFormValues(technician)).toEqual({
       name: "Jordan Lee",
       phone: "",
       email: "jordan.lee@coolbreeze.test",
       specialties: ["Heat pumps"],
-      specialtyDraft: "",
       notes: "",
       calendarColor: "rose",
     });
@@ -177,7 +166,6 @@ describe("emptyTechnicianValues", () => {
       phone: "",
       email: "",
       specialties: [],
-      specialtyDraft: "",
       notes: "",
       calendarColor: "purple",
     });
@@ -193,72 +181,43 @@ describe("formFieldForApiError", () => {
   });
 });
 
-describe("addSpecialties", () => {
-  it("adds a tag, tidying the spaces inside it", () => {
-    expect(addSpecialties(["Dryers"], "  Heat    pumps ")).toEqual({
-      tags: ["Dryers", "Heat pumps"],
-      problem: null,
-      rest: "",
+describe("sortSpecialties (D-121)", () => {
+  const OPTIONS = ["Air conditioning", "Appliance repair", "Cleaning"];
+
+  it("keeps the ones that are categories, in the categories' spelling and order", () => {
+    expect(sortSpecialties(["cleaning", "AIR CONDITIONING"], OPTIONS)).toEqual({
+      chosen: ["Air conditioning", "Cleaning"],
+      unknown: [],
     });
   });
 
-  it("adds several at once, separated by commas or new lines", () => {
-    expect(addSpecialties([], "Heat pumps, Dryers\nDiagnostics,, ")).toEqual({
-      tags: ["Heat pumps", "Dryers", "Diagnostics"],
-      problem: null,
-      rest: "",
+  it("names the ones that are not categories, as they were stored", () => {
+    expect(sortSpecialties(["Air conditioning", "Heat pumps", "Diagnostics"], OPTIONS)).toEqual({
+      chosen: ["Air conditioning"],
+      unknown: ["Heat pumps", "Diagnostics"],
     });
   });
 
-  it("adds nothing for blank text", () => {
-    expect(addSpecialties(["Dryers"], "   ")).toEqual({
-      tags: ["Dryers"],
-      problem: null,
-      rest: "",
-    });
-    expect(addSpecialties([], " , ,")).toEqual({ tags: [], problem: null, rest: "" });
+  it("finds nothing chosen when there are no categories at all", () => {
+    expect(sortSpecialties(["Cleaning"], [])).toEqual({ chosen: [], unknown: ["Cleaning"] });
+  });
+});
+
+describe("toggleSpecialty", () => {
+  it("adds a ticked category and removes an unticked one, ignoring case", () => {
+    expect(toggleSpecialty(["Cleaning"], "Air conditioning", true)).toEqual([
+      "Cleaning",
+      "Air conditioning",
+    ]);
+    expect(toggleSpecialty(["cleaning", "Air conditioning"], "Cleaning", false)).toEqual([
+      "Air conditioning",
+    ]);
   });
 
-  it("does not add a tag twice, ignoring case, and says so", () => {
-    expect(addSpecialties(["Heat pumps"], "heat PUMPS")).toEqual({
-      tags: ["Heat pumps"],
-      problem: "“heat PUMPS” is already in the list.",
-      rest: "heat PUMPS",
-    });
-    // The same tag twice in one paste counts once.
-    expect(addSpecialties([], "Dryers, dryers").tags).toEqual(["Dryers"]);
-  });
-
-  it("refuses a tag over 40 characters and keeps it in the box to be shortened", () => {
-    const long = "x".repeat(41);
-    expect(addSpecialties([], long)).toEqual({
-      tags: [],
-      problem: "A specialty can be up to 40 characters.",
-      rest: long,
-    });
-    expect(addSpecialties([], "x".repeat(40)).tags).toHaveLength(1);
-  });
-
-  it("stops at eight tags, adds those that fit and keeps the rest in the box", () => {
-    const seven = Array.from({ length: 7 }, (_, i) => `Tag ${String(i)}`);
-    expect(addSpecialties(seven, "One more, And another, And a third")).toEqual({
-      tags: [...seven, "One more"],
-      problem: "You can add up to 8 specialties.",
-      rest: "And another, And a third",
-    });
-  });
-
-  it("adds what it can when only one tag in a paste is a problem", () => {
-    expect(addSpecialties([], `Dryers, ${"y".repeat(50)}, Diagnostics`)).toEqual({
-      tags: ["Dryers", "Diagnostics"],
-      problem: "A specialty can be up to 40 characters.",
-      rest: "y".repeat(50),
-    });
-  });
-
-  it("does not change the list it was given", () => {
-    const current = ["Dryers"];
-    addSpecialties(current, "Heat pumps");
-    expect(current).toEqual(["Dryers"]);
+  it("does not add a category twice, and leaves the others alone", () => {
+    expect(toggleSpecialty(["Heat pumps", "cleaning"], "Cleaning", true)).toEqual([
+      "Heat pumps",
+      "Cleaning",
+    ]);
   });
 });

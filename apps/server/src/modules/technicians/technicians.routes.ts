@@ -12,6 +12,7 @@ import {
 } from "./technicians.access.service.js";
 import {
   adminTechniciansQuerySchema,
+  assignableTechniciansQuerySchema,
   createTechnicianBodySchema,
   grantTechnicianAccessBodySchema,
   setTechnicianPasswordBodySchema,
@@ -25,6 +26,7 @@ import {
   getAdminTechnician,
   listAdminTechnicians,
   listAssignableTechnicians,
+  listSpecialtyOptions,
   updateTechnician,
 } from "./technicians.service.js";
 
@@ -50,9 +52,18 @@ export function createAdminTechniciansRouter(deps: AppDeps): Router {
     res.json(await listAdminTechnicians(deps, req.query));
   });
 
-  // Registered before `/:id`, so "assignable" is never read as an id.
-  router.get("/assignable", async (_req, res) => {
-    res.json({ data: await listAssignableTechnicians(deps) });
+  // Registered before `/:id`, so "assignable" and "specialty-options" are never read as ids.
+  router.get(
+    "/assignable",
+    validate({ query: assignableTechniciansQuerySchema }),
+    async (req, res) => {
+      res.json(await listAssignableTechnicians(deps, req.query));
+    },
+  );
+
+  // The specialties a technician may be given: the service categories (D-121).
+  router.get("/specialty-options", async (_req, res) => {
+    res.json({ data: await listSpecialtyOptions(deps) });
   });
 
   router.get("/:id", validate({ params: technicianIdParamsSchema }), async (req, res) => {

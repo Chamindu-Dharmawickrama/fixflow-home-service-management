@@ -4,6 +4,9 @@ import {
   instantToWallClock,
   isDateOnly,
   isTimeOfDay,
+  PREFERRED_WINDOWS,
+  type PreferredWindow,
+  preferredWindowText,
   SCHEDULE_RULES,
   type ScheduleWorkOrderBody,
   type SchedulingConflictDto,
@@ -13,7 +16,7 @@ import {
 
 import { formatTimeRange } from "@/lib/formatting/datetime";
 
-import { shortDateLabel, shortWeekdayName } from "../calendar/lib/dates";
+import { longDateLabel, shortDateLabel, shortWeekdayName } from "../calendar/lib/dates";
 
 /**
  * The scheduling dialog's rules, as pure functions (FR-053, FR-054, D-104). A person types a day and
@@ -77,22 +80,57 @@ export function formatDuration(minutes: number): string {
   return [hoursText, restText].filter((part) => part !== "").join(" ");
 }
 
+/** The day and window the customer asked for on their request (D-121). */
+export interface CustomerPreference {
+  /** `YYYY-MM-DD` on the business's calendar. */
+  date: string;
+  window: PreferredWindow;
+}
+
 export interface ScheduleSource {
   /** The job already has an appointment to move (it is `SCHEDULED`). */
   rescheduling: boolean;
   scheduledStart: string | null;
   scheduledEnd: string | null;
   technicianId: string | null;
+  /** What the customer asked for; a job that was never booked starts from it. */
+  preference?: CustomerPreference | null | undefined;
+}
+
+/** The time a visit starts when the customer's window opens: "08:00" for the morning. */
+export function windowStartTime(window: PreferredWindow): string {
+  return `${String(PREFERRED_WINDOWS[window].startHour).padStart(2, "0")}:00`;
+}
+
+/** "Thursday, March 5, 2026, Morning (8:00 AM – 12:00 PM)": what the customer asked for, in words. */
+export function describePreference(preference: CustomerPreference): string {
+  return `${longDateLabel(preference.date)}, ${preferredWindowText(preference.window)}`;
+}
+
+/**
+ * Whether the customer's window has not started yet, judged on the business's clocks. A day that
+ * has passed (or a window already under way) is not put in the form: the server refuses a visit
+ * that starts in the past, so the person chooses a new day instead.
+ */
+export function preferenceIsAhead(
+  preference: CustomerPreference,
+  timeZone: string,
+  now: Date,
+): boolean {
+  const start = wallClockToInstant(preference.date, windowStartTime(preference.window), timeZone);
+  return start !== null && start.getTime() > now.getTime();
 }
 
 /**
  * The form's starting values. Moving a scheduled job starts from its appointment, read on the
- * business's clocks; a first booking (or a job that needs a new time) starts with no date, because
- * its old time, if it has one, is the one that did not work.
+ * business's clocks. A job never booked starts from the day and window the customer asked for
+ * (D-121): the day, and the time the window opens, unless that has already passed. A job that needs
+ * a new time starts with no date, because its old time, if it has one, is the one that did not work.
  */
 export function initialScheduleValues(
   source: ScheduleSource,
   timeZone: string,
+  now: Date = new Date(),
 ): ScheduleFormValues {
   if (source.rescheduling && source.scheduledStart !== null && source.scheduledEnd !== null) {
     const start = instantToWallClock(source.scheduledStart, timeZone);
@@ -103,6 +141,16 @@ export function initialScheduleValues(
       date: start.date,
       startTime: start.time,
       duration: String(minutes),
+      technicianId: source.technicianId ?? "",
+      reason: "",
+    };
+  }
+  const preference = source.scheduledStart === null ? (source.preference ?? null) : null;
+  if (preference !== null && preferenceIsAhead(preference, timeZone, now)) {
+    return {
+      date: preference.date,
+      startTime: windowStartTime(preference.window),
+      duration: String(DEFAULT_DURATION_MINUTES),
       technicianId: source.technicianId ?? "",
       reason: "",
     };

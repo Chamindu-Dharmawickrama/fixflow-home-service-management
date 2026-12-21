@@ -147,13 +147,17 @@ export const DEMO_SERVICES: readonly Prisma.ServiceUncheckedCreateInput[] = [
   },
 ];
 
-/** Who may be assigned to jobs. They are resource records and cannot sign in. */
+/**
+ * Who may be assigned to jobs. Their specialties are service categories of {@link DEMO_SERVICES}
+ * (D-121): a job is only offered to a technician who has its category. Jordan Lee signs in as the
+ * demo technician (D-120).
+ */
 export const DEMO_TECHNICIANS: readonly Prisma.TechnicianUncheckedCreateInput[] = [
   {
     name: "Jordan Lee",
     phone: "(212) 555-0151",
     email: "jordan.lee@coolbreeze.test",
-    specialties: ["Air conditioning", "Heat pumps", "Diagnostics"],
+    specialties: ["Air conditioning"],
     notes: "Senior technician. Takes the diagnostic visits first thing in the morning.",
     calendarColor: "blue",
   },
@@ -161,7 +165,7 @@ export const DEMO_TECHNICIANS: readonly Prisma.TechnicianUncheckedCreateInput[] 
     name: "Sam Okafor",
     phone: "(212) 555-0162",
     email: "sam.okafor@coolbreeze.test",
-    specialties: ["Washing machines", "Dryers", "Electrical safety"],
+    specialties: ["Appliance repair", "Electrical"],
     notes: "Carries the common washing machine parts on the van.",
     calendarColor: "green",
   },
@@ -169,7 +173,7 @@ export const DEMO_TECHNICIANS: readonly Prisma.TechnicianUncheckedCreateInput[] 
     name: "Taylor Brooks",
     phone: "(212) 555-0173",
     email: "taylor.brooks@coolbreeze.test",
-    specialties: ["Deep cleaning", "Move-out cleaning"],
+    specialties: ["Cleaning"],
     notes: "Leads the two-person cleaning crew.",
     calendarColor: "amber",
   },

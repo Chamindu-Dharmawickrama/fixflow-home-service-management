@@ -2,7 +2,8 @@ import {
   ActivityEntityType,
   type AdminTechnicianDto,
   type AdminTechnicianListResponse,
-  type AssignableTechnicianDto,
+  type AssignableTechniciansResponse,
+  hasSpecialty,
   TechnicianState,
 } from "@fixflow/shared";
 
@@ -42,6 +43,11 @@ import type {
   CreateTechnicianInput,
   UpdateTechnicianInput,
 } from "./technicians.schemas.js";
+import {
+  listServiceCategories,
+  renamedSpecialties,
+  resolveSpecialties,
+} from "./technicians.specialties.js";
 
 type TechnicianDeps = Pick<AppDeps, "prisma" | "clock">;
 
@@ -207,16 +213,76 @@ export async function listAdminTechnicians(
 
 /**
  * Who a new job can be given to, A to Z (FR-061): active technicians whose sign-in is turned on,
- * because only the technician on a job can start and complete it (D-120).
+ * because only the technician on a job can start and complete it (D-120). Given a job, only those
+ * with its service's category among their specialties (D-121); `404` when there is no such job.
  */
 export async function listAssignableTechnicians(
   deps: Pick<AppDeps, "prisma">,
-): Promise<AssignableTechnicianDto[]> {
+  query: { workOrderId?: string | undefined } = {},
+): Promise<AssignableTechniciansResponse> {
+  let serviceCategory: string | null = null;
+  if (query.workOrderId !== undefined) {
+    const job = await deps.prisma.workOrder.findUnique({
+      where: { id: query.workOrderId },
+      select: { service: { select: { category: true } } },
+    });
+    if (job === null) {
+      throw notFound("That job was not found.");
+    }
+    serviceCategory = job.service.category;
+  }
   const rows = await deps.prisma.technician.findMany({
     where: { isActive: true, user: { is: { isActive: true } } },
     orderBy: [{ name: "asc" }, { id: "asc" }],
   });
-  return rows.map(toAssignableTechnicianDto);
+  const category = serviceCategory;
+  return {
+    data: (category === null
+      ? rows
+      : rows.filter((row) => hasSpecialty(row.specialties, category))
+    ).map(toAssignableTechnicianDto),
+    meta: { serviceCategory },
+  };
+}
+
+/** The specialties a technician may be given: the service categories, A to Z (D-121). */
+export async function listSpecialtyOptions(deps: Pick<AppDeps, "prisma">): Promise<string[]> {
+  return listServiceCategories(deps.prisma);
+}
+
+/**
+ * A service category was renamed and no service has the old name any more (D-121): every technician
+ * with the old name as a specialty gets the new one instead, in the same transaction, so they keep
+ * being offered for the jobs of that category. Each one changed gets a line in their history.
+ */
+export async function renameSpecialty(
+  tx: DbClient,
+  auth: AuthContext,
+  actor: string,
+  rename: { from: string; to: string },
+): Promise<number> {
+  // Few technicians: read them all and compare in code, with the same rule the API uses everywhere.
+  const rows = await tx.technician.findMany({
+    select: { id: true, name: true, specialties: true },
+    orderBy: { id: "asc" },
+  });
+  let changed = 0;
+  for (const row of rows) {
+    const next = renamedSpecialties(row.specialties, rename.from, rename.to);
+    if (next === null) continue;
+    const updated = await tx.technician.update({
+      where: { id: row.id },
+      data: { specialties: next },
+    });
+    await recordTechnicianEvent(tx, auth, actor, updated, {
+      action: "technician.updated",
+      staff: "updated the technician",
+      detail: "specialty renamed with its service category",
+      changedFields: ["specialties"],
+    });
+    changed += 1;
+  }
+  return changed;
 }
 
 /**
@@ -355,7 +421,7 @@ export async function createTechnician(
         name: body.name,
         phone: body.phone,
         email: body.email,
-        specialties: body.specialties,
+        specialties: await resolveSpecialties(tx, body.specialties),
         notes: body.notes,
         calendarColor,
       },
@@ -388,7 +454,13 @@ export async function updateTechnician(
       throw notFoundTechnician();
     }
     const current = valuesOf(row);
-    const merged = mergeTechnicianValues(current, body);
+    // A specialty must be a service category (D-121). One that is not, kept from before, is only
+    // checked when the specialties are changed: then the whole new list must be categories.
+    const patch =
+      body.specialties === undefined
+        ? body
+        : { ...body, specialties: await resolveSpecialties(tx, body.specialties) };
+    const merged = mergeTechnicianValues(current, patch);
     const changedFields = changedTechnicianFields(current, merged);
     if (changedFields.length === 0) {
       return;

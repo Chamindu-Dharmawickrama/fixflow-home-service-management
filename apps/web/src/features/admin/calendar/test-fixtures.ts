@@ -69,6 +69,8 @@ export function waitingJob(overrides: Partial<CalendarWaitingJobDto> = {}): Cale
     scheduledStart: null,
     scheduledEnd: null,
     technician: null,
+    preferredDate: "2026-03-05",
+    preferredWindow: "AFTERNOON",
     ...overrides,
   };
 }

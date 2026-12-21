@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
-import { ApiError, apiFetch } from "@/lib/api";
+import { ApiError, apiFetch, apiFetchEnvelope } from "@/lib/api";
 
 import { JOB_ID, TECHNICIAN_ID } from "../test-fixtures";
 import { ScheduleDialog, type ScheduleDialogJob } from "./schedule-dialog";
@@ -12,9 +12,14 @@ import { ScheduleDialog, type ScheduleDialogJob } from "./schedule-dialog";
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   apiFetch: vi.fn(),
+  apiFetchEnvelope: vi.fn(),
 }));
 
 const apiFetchMock = vi.mocked(apiFetch);
+const apiFetchEnvelopeMock = vi.mocked(apiFetchEnvelope);
+
+/** The route the dialog asks who can take the job (D-121): only the technicians with its category. */
+const ASSIGNABLE_ROUTE = `/admin/technicians/assignable?workOrderId=${JOB_ID}`;
 
 const NEW_YORK = "America/New_York";
 const SAM_ID = "7d2e1f0a-9b8c-4d7e-8f6a-5b4c3d2e1f00";
@@ -52,6 +57,13 @@ const NEW_JOB: ScheduleDialogJob = {
   scheduledEnd: null,
   technicianId: null,
   customerName: "Amara Okafor",
+  preference: null,
+};
+
+/** A job whose request asked for the morning of Thursday 5 March (D-121). */
+const PREFERRED_JOB: ScheduleDialogJob = {
+  ...NEW_JOB,
+  preference: { date: "2026-03-05", window: "MORNING" },
 };
 
 const SCHEDULED_JOB: ScheduleDialogJob = {
@@ -64,6 +76,8 @@ const SCHEDULED_JOB: ScheduleDialogJob = {
 
 interface Server {
   technicians: () => AssignableTechnicianDto[] | Error;
+  /** The job's service category, which every technician listed has. */
+  serviceCategory: string | null;
   /** The jobs that overlap a window of the given length, whoever asks. */
   conflictsFor: (hours: number) => (typeof EXISTING)[];
   schedule: (body: unknown) => Promise<unknown>;
@@ -72,22 +86,38 @@ interface Server {
 const calls = {
   conflictRoutes: [] as string[],
   assignable: 0,
+  assignableRoutes: [] as string[],
   schedule: [] as unknown[],
 };
+
+/** Answers the technician list (through the envelope, for its `meta`). */
+function serveTechnicians(
+  technicians: () => AssignableTechnicianDto[] | Error,
+  serviceCategory: string | null = "Air conditioning",
+) {
+  apiFetchEnvelopeMock.mockImplementation((route: string) => {
+    if (route.startsWith("/admin/technicians/assignable")) {
+      calls.assignable += 1;
+      calls.assignableRoutes.push(route);
+      const result = technicians();
+      return result instanceof Error
+        ? Promise.reject(result)
+        : Promise.resolve({ data: result, meta: { serviceCategory } });
+    }
+    return Promise.reject(new Error(`Unexpected request: ${route}`));
+  });
+}
 
 function serve(overrides: Partial<Server> = {}) {
   const server: Server = {
     technicians: () => [JORDAN, SAM],
+    serviceCategory: "Air conditioning",
     conflictsFor: () => [],
     schedule: () => Promise.resolve({ id: JOB_ID, reference: "JOB-2026-00007" }),
     ...overrides,
   };
+  serveTechnicians(server.technicians, server.serviceCategory);
   apiFetchMock.mockImplementation((route: string, options?: { body?: unknown }) => {
-    if (route === "/admin/technicians/assignable") {
-      calls.assignable += 1;
-      const result = server.technicians();
-      return result instanceof Error ? Promise.reject(result) : Promise.resolve(result);
-    }
     if (route.startsWith("/admin/work-orders/conflicts?")) {
       calls.conflictRoutes.push(route);
       const params = new URL(route, "http://x").searchParams;
@@ -162,7 +192,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   calls.conflictRoutes = [];
   calls.assignable = 0;
+  calls.assignableRoutes = [];
   calls.schedule = [];
+  serveTechnicians(() => [JORDAN, SAM]);
 });
 
 afterEach(() => {
@@ -195,6 +227,66 @@ describe("ScheduleDialog: what it shows", () => {
     );
   });
 
+  it("starts a first booking from the day and window the customer asked for, and says so", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-03-02T14:00:00.000Z"));
+    serve();
+    renderDialog({ job: PREFERRED_JOB });
+    await screen.findByRole("option", { name: "Jordan Lee" });
+
+    expect(date()).toHaveValue("2026-03-05");
+    expect(startTime()).toHaveValue("08:00");
+    expect(duration()).toHaveValue("120");
+    expect(screen.getByTestId("customer-preference")).toHaveTextContent(
+      "The customer asked for Thursday, March 5, 2026, Morning (8:00 AM – 12:00 PM), so the date and start time begin there.",
+    );
+  });
+
+  it("starts an afternoon window at noon and an evening one at four", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-03-02T14:00:00.000Z"));
+    serve();
+    renderDialog({ job: { ...NEW_JOB, preference: { date: "2026-03-05", window: "EVENING" } } });
+    await screen.findByRole("option", { name: "Jordan Lee" });
+
+    expect(startTime()).toHaveValue("16:00");
+  });
+
+  it("leaves the date empty when the customer's time has passed, and says to choose a new day", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // 09:00 in New York on 5 March: the morning window opened an hour ago.
+    vi.setSystemTime(new Date("2026-03-05T14:00:00.000Z"));
+    serve();
+    renderDialog({ job: PREFERRED_JOB });
+    await screen.findByRole("option", { name: "Jordan Lee" });
+
+    expect(date()).toHaveValue("");
+    expect(startTime()).toHaveValue("09:00");
+    expect(screen.getByTestId("customer-preference")).toHaveTextContent(
+      "That time has passed: choose a new day.",
+    );
+  });
+
+  it("says what the customer first asked for on a job that needs a new time, without filling it in", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-03-02T14:00:00.000Z"));
+    serve();
+    renderDialog({
+      job: {
+        ...PREFERRED_JOB,
+        status: "NEEDS_RESCHEDULING",
+        scheduledStart: "2026-03-03T15:00:00.000Z",
+        scheduledEnd: "2026-03-03T17:00:00.000Z",
+      },
+    });
+    await screen.findByRole("option", { name: "Jordan Lee" });
+
+    expect(date()).toHaveValue("");
+    expect(screen.getByTestId("customer-preference")).toHaveTextContent(
+      "The customer first asked for Thursday, March 5, 2026, Morning (8:00 AM – 12:00 PM).",
+    );
+  });
+
   it("starts a new booking with no date, a 9:00 start and two hours", async () => {
     serve();
     renderDialog();
@@ -206,7 +298,7 @@ describe("ScheduleDialog: what it shows", () => {
     expect(technician()).toHaveValue("");
   });
 
-  it("offers the active technicians the server lists, and a prompt before one is chosen", async () => {
+  it("offers the technicians the server lists for this job, and a prompt before one is chosen", async () => {
     serve();
     renderDialog();
 
@@ -217,10 +309,14 @@ describe("ScheduleDialog: what it shows", () => {
       "Jordan Lee",
       "Sam Ortiz",
     ]);
-    expect(apiFetchMock).toHaveBeenCalledWith(
-      "/admin/technicians/assignable",
+    expect(apiFetchEnvelopeMock).toHaveBeenCalledWith(
+      ASSIGNABLE_ROUTE,
       expect.objectContaining({ signal: expect.any(AbortSignal) as AbortSignal }),
     );
+    // It says the list is of technicians with the job's category (D-121).
+    expect(
+      within(dialog()).getByText(/have “Air conditioning” among their specialties are listed/),
+    ).toBeVisible();
   });
 
   it("says when the technicians cannot be loaded, offers another try, and recovers", async () => {
@@ -240,13 +336,15 @@ describe("ScheduleDialog: what it shows", () => {
     expect(technician()).toBeEnabled();
   });
 
-  it("says so when there is nobody to give the job to", async () => {
-    serve({ technicians: () => [] });
+  it("says so when nobody can take the job, naming the category they would need", async () => {
+    serve({ technicians: () => [], serviceCategory: "Cleaning" });
     renderDialog();
 
-    expect(await screen.findByText(/There are no technicians to give this job to/)).toBeVisible();
-    // It says what makes a technician listed: active and able to sign in (D-120).
-    expect(screen.getByText(/must be active and able to\s+sign in/)).toBeVisible();
+    expect(await screen.findByText(/No technician can take this job yet/)).toBeVisible();
+    // It says what makes a technician listed: active, able to sign in (D-120) and the category (D-121).
+    expect(
+      screen.getByText(/active, able to sign in and with “Cleaning” among their specialties/),
+    ).toBeVisible();
   });
 
   it("says how long the visit is and when it ends, on the business's clocks", async () => {
@@ -378,7 +476,6 @@ describe("ScheduleDialog: the technician's day and the conflict pre-check", () =
     // The answer for 10:00 is slow and says "clashes"; the answer for 14:00 is quick and says "free".
     const resolvers: Array<() => void> = [];
     apiFetchMock.mockImplementation((route: string) => {
-      if (route === "/admin/technicians/assignable") return Promise.resolve([JORDAN, SAM]);
       const params = new URL(route, "http://x").searchParams;
       const hours =
         (Date.parse(params.get("end") ?? "") - Date.parse(params.get("start") ?? "")) / 3_600_000;
@@ -406,11 +503,7 @@ describe("ScheduleDialog: the technician's day and the conflict pre-check", () =
   });
 
   it("says when the check could not be made, and that saving is still allowed", async () => {
-    apiFetchMock.mockImplementation((route: string) =>
-      route === "/admin/technicians/assignable"
-        ? Promise.resolve([JORDAN, SAM])
-        : Promise.reject(new Error("offline")),
-    );
+    apiFetchMock.mockImplementation(() => Promise.reject(new Error("offline")));
     const user = userEvent.setup();
     renderDialog();
     await fill(user);
@@ -664,6 +757,33 @@ describe("ScheduleDialog: when the server says no", () => {
     expect(duration()).toHaveAttribute("aria-invalid", "true");
     expect(date()).toHaveFocus();
   });
+
+  it.each([
+    [
+      ErrorCode.TECHNICIAN_NOT_QUALIFIED,
+      "Jordan Lee does not have “Cleaning” among their specialties.",
+    ],
+    [ErrorCode.TECHNICIAN_NO_ACCESS, "Jordan Lee cannot sign in."],
+  ])(
+    "refuses a technician the server turns down (%s) beside the field and asks for the list again",
+    async (code, message) => {
+      serve({
+        schedule: () =>
+          Promise.reject(
+            new ApiError({ status: 422, code, message, fieldErrors: { technicianId: message } }),
+          ),
+      });
+      const user = userEvent.setup();
+      renderDialog();
+      await fill(user);
+      const loadsBefore = calls.assignable;
+
+      await user.click(save());
+
+      expect(await within(dialog()).findByText(message)).toBeVisible();
+      await waitFor(() => expect(calls.assignable).toBeGreaterThan(loadsBefore));
+    },
+  );
 
   it("refuses an inactive technician beside the field and asks for the list again", async () => {
     serve({

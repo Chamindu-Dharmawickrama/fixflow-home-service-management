@@ -452,7 +452,12 @@ export function adminJob(overrides: Partial<AdminWorkOrderDto> = {}): AdminWorkO
       postalCode: "10001",
       accessNotes: "Side gate code is 4471.",
     },
-    request: { id: REQUEST_ID, reference: "FF-2026-00012" },
+    request: {
+      id: REQUEST_ID,
+      reference: "FF-2026-00012",
+      preferredDate: "2026-03-05",
+      preferredWindow: "MORNING",
+    },
     quotation: {
       id: QUOTATION_ID,
       reference: "QT-2026-00009",

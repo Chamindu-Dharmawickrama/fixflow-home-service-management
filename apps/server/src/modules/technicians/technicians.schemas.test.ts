@@ -118,29 +118,29 @@ describe("createTechnicianBodySchema", () => {
     });
   });
 
-  describe("specialties: up to 8 tags of at most 40 characters", () => {
-    it("accepts eight and refuses nine", () => {
-      const tags = Array.from({ length: 9 }, (_, index) => `Tag ${String(index + 1)}`);
+  describe("specialties: up to 20 tags of at most 50 characters, as long as a category (D-121)", () => {
+    it("accepts twenty and refuses twenty-one", () => {
+      const tags = Array.from({ length: 21 }, (_, index) => `Tag ${String(index + 1)}`);
       expect(
-        createTechnicianBodySchema.safeParse({ name: "Jordan Lee", specialties: tags.slice(0, 8) })
+        createTechnicianBodySchema.safeParse({ name: "Jordan Lee", specialties: tags.slice(0, 20) })
           .success,
       ).toBe(true);
       expect(
         errorsOf(createTechnicianBodySchema, { name: "Jordan Lee", specialties: tags }),
-      ).toEqual({ specialties: "Add no more than 8 specialties." });
+      ).toEqual({ specialties: "Add no more than 20 specialties." });
     });
 
-    it("accepts a tag of 40 characters and refuses one of 41, naming which tag", () => {
+    it("accepts a tag of 50 characters and refuses one of 51, naming which tag", () => {
       expect(
-        createTechnicianBodySchema.safeParse({ name: "Jordan Lee", specialties: ["x".repeat(40)] })
+        createTechnicianBodySchema.safeParse({ name: "Jordan Lee", specialties: ["x".repeat(50)] })
           .success,
       ).toBe(true);
       expect(
         errorsOf(createTechnicianBodySchema, {
           name: "Jordan Lee",
-          specialties: ["ok", "x".repeat(41)],
+          specialties: ["ok", "x".repeat(51)],
         }),
-      ).toEqual({ "specialties.1": "The specialty must be 40 characters or fewer." });
+      ).toEqual({ "specialties.1": "The specialty must be 50 characters or fewer." });
     });
 
     it("refuses a blank tag and anything that is not a list of text", () => {

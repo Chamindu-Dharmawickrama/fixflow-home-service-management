@@ -49,6 +49,8 @@ export interface LockedTechnician {
   userId: string | null;
   /** Their sign-in is turned on. `false` when they have none. */
   canSignIn: boolean;
+  /** The service categories they work on (D-121). */
+  specialties: string[];
 }
 
 /**
@@ -67,9 +69,10 @@ export async function lockTechnician(tx: DbClient, id: string): Promise<LockedTe
       is_active: boolean;
       user_id: string | null;
       user_active: boolean | null;
+      specialties: string[] | null;
     }[]
   >`
-    SELECT t.id, t.name, t.is_active, t.user_id, u.is_active AS user_active
+    SELECT t.id, t.name, t.is_active, t.user_id, u.is_active AS user_active, t.specialties
       FROM technicians t
       LEFT JOIN users u ON u.id = t.user_id
      WHERE t.id = ${id}::uuid
@@ -83,6 +86,7 @@ export async function lockTechnician(tx: DbClient, id: string): Promise<LockedTe
         isActive: row.is_active,
         userId: row.user_id,
         canSignIn: row.user_id !== null && row.user_active === true,
+        specialties: row.specialties ?? [],
       };
 }
 

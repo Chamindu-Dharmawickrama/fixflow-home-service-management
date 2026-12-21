@@ -108,6 +108,7 @@ export function CalendarScreen({ data, technicians, query, today }: CalendarScre
           scheduledEnd: visit.end,
           technicianId: visit.technician?.id ?? null,
           customerName: visit.customerName,
+          preference: null,
         },
       },
     });
@@ -127,6 +128,7 @@ export function CalendarScreen({ data, technicians, query, today }: CalendarScre
           scheduledEnd: job.scheduledEnd,
           technicianId: job.technician?.id ?? null,
           customerName: job.customerName,
+          preference: { date: job.preferredDate, window: job.preferredWindow },
         },
       },
     });

@@ -20,12 +20,15 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 
 const apiFetchMock = vi.mocked(apiFetch);
 
+/** The service categories a specialty is ticked from (D-121). */
+const OPTIONS = ["Air conditioning", "Cleaning"];
+
 const JORDAN: AdminTechnicianDto = {
   id: "0b6c1e0e-6f1a-4b0e-9f1d-2d9d3a7c9a11",
   name: "Jordan Lee",
   phone: "(212) 555-0151",
   email: "jordan.lee@coolbreeze.test",
-  specialties: ["Air conditioning", "Heat pumps"],
+  specialties: ["Air conditioning"],
   notes: "Senior technician.",
   calendarColor: "blue",
   isActive: true,
@@ -52,6 +55,7 @@ describe("TechnicianSheet: adding", () => {
       <TechnicianSheet
         mode="create"
         suggestedColor="purple"
+        specialtyOptions={OPTIONS}
         trigger={<button type="button">Add technician</button>}
       />,
     );
@@ -65,7 +69,7 @@ describe("TechnicianSheet: adding", () => {
     await user.click(screen.getByRole("button", { name: "Add technician" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Add technician" });
-    expect(within(dialog).getByText(/They don't sign in/)).toBeVisible();
+    expect(within(dialog).getByText(/Sign-in access is given on their page/)).toBeVisible();
     expect(within(dialog).getByRole("radio", { name: "Purple" })).toBeChecked();
     expect(within(dialog).getByRole("form", { name: "Add technician" })).toBeInTheDocument();
   });
@@ -154,6 +158,7 @@ describe("TechnicianSheet: editing", () => {
       <TechnicianSheet
         mode="edit"
         technician={technician}
+        specialtyOptions={OPTIONS}
         trigger={<button type="button">Edit</button>}
       />,
     );
@@ -168,17 +173,18 @@ describe("TechnicianSheet: editing", () => {
     const dialog = await screen.findByRole("dialog", { name: "Edit Jordan Lee" });
     expect(within(dialog).getByLabelText(/^Name/)).toHaveValue("Jordan Lee");
     expect(within(dialog).getByLabelText("Notes")).toHaveValue("Senior technician.");
-    expect(within(dialog).getByText("Heat pumps")).toBeVisible();
+    expect(within(dialog).getByRole("checkbox", { name: "Air conditioning" })).toBeChecked();
+    expect(within(dialog).getByRole("checkbox", { name: "Cleaning" })).not.toBeChecked();
     expect(within(dialog).getByRole("button", { name: "Save changes" })).toBeDisabled();
   });
 
   it("sends only the fields that changed, then refreshes the page and says it was saved", async () => {
     const user = userEvent.setup();
-    apiFetchMock.mockResolvedValue({ ...JORDAN, specialties: ["Air conditioning"] });
+    apiFetchMock.mockResolvedValue({ ...JORDAN, specialties: ["Air conditioning", "Cleaning"] });
     renderEdit();
 
     await user.click(screen.getByRole("button", { name: "Edit" }));
-    await user.click(await screen.findByRole("button", { name: "Remove Heat pumps" }));
+    await user.click(await screen.findByRole("checkbox", { name: "Cleaning" }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     await waitFor(() => {
@@ -186,10 +192,28 @@ describe("TechnicianSheet: editing", () => {
     });
     expect(apiFetchMock).toHaveBeenCalledWith(`/admin/technicians/${JORDAN.id}`, {
       method: "PATCH",
-      body: { specialties: ["Air conditioning"] },
+      body: { specialties: ["Air conditioning", "Cleaning"] },
     });
     expect(toastSuccess).toHaveBeenCalledWith("Changes saved", expect.anything());
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("drops a stored specialty that is not a service category when saved (D-121)", async () => {
+    const user = userEvent.setup();
+    apiFetchMock.mockResolvedValue(JORDAN);
+    renderEdit({ ...JORDAN, specialties: ["Air conditioning", "Heat pumps"] });
+
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit Jordan Lee" });
+    expect(within(dialog).getByRole("note")).toHaveTextContent(/removed when you save: Heat pumps/);
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      expect(apiFetchMock).toHaveBeenCalledWith(`/admin/technicians/${JORDAN.id}`, {
+        method: "PATCH",
+        body: { specialties: ["Air conditioning"] },
+      });
+    });
   });
 
   it("closes without a request when only spacing differs", async () => {
@@ -245,6 +269,7 @@ describe("the sheet fits a phone", () => {
       <TechnicianSheet
         mode="create"
         suggestedColor="blue"
+        specialtyOptions={OPTIONS}
         trigger={<button type="button">Add technician</button>}
       />,
     );

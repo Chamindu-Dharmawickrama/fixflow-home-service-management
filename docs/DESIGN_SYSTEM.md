@@ -43,7 +43,7 @@ FixFlow is for one small home-service business, so it should feel like a well-ru
 
 **Branding model.** Product chrome (dashboard, portal, sign-in, favicon, app logo, page titles such as "Requests · FixFlow") is FixFlow-branded. The public website's *content* uses the configured business identity (CoolBreeze Home Services), with titles such as "AC Repair · CoolBreeze Home Services" and a footer line "Powered by FixFlow". In demo mode a slim banner reads "FixFlow portfolio demo — fictional business and data."
 
-**The mark.** An original drawing: a roof (the home) over a line of flowing water (the flow), on a rounded tile. Two strokes, so it stays legible at 16 px. `Logo` has a `light` variant (deep teal tile, for light backgrounds) and a `dark` variant (bright teal tile with navy strokes, for the sidebar and footer), a `markOnly` form, and a text wordmark ("Fix" + "Flow" in the display face). `src/app/icon.svg` is the same drawing with literal colours, used as the favicon.
+**The mark.** An original drawing: a roof (the home) over a line of flowing water (the flow), on a rounded tile. Two strokes, so it stays legible at 16 px. `Logo` has a `light` variant (deep teal tile, for light backgrounds) and a `dark` variant (bright teal tile with navy strokes, for the sidebar and footer), a `markOnly` form, and a text wordmark ("Fix" + "Flow" in the display face). `src/app/icon.svg` is the same drawing with literal colours, used as the favicon; `src/app/favicon.ico` (16, 32 and 48 px) is rendered from it, so regenerate it when the mark changes.
 
 ## 2. Voice and tone
 

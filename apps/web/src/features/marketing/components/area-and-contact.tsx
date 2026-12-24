@@ -27,7 +27,7 @@ async function AreaAndContactCards() {
           <span className="absolute inset-0 rounded-full border border-accent-fill/20" />
           <span className="absolute inset-8 rounded-full border border-accent-fill/30" />
           <span className="absolute inset-16 rounded-full border border-accent-fill/40" />
-          <span className="absolute inset-24 rounded-full bg-accent-soft motion-safe:animate-pulse" />
+          <span className="absolute inset-24 rounded-full bg-accent-soft motion-safe:animate-beacon" />
           <span className="absolute inset-0 rounded-full bg-dot-grid [mask-image:radial-gradient(circle,black,transparent_70%)]" />
         </div>
         <span className="flex size-12 items-center justify-center rounded-xl bg-linear-to-br from-accent to-brand text-surface shadow-md">

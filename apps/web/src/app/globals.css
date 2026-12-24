@@ -175,6 +175,18 @@
       transform: translate3d(-2.5rem, 1.5rem, 0) scale(1.08);
     }
   }
+
+  /*
+   * A soft fade for a decorative dot in finished content. Separate from `animate-pulse`, which marks
+   * loading skeletons only: a page still holding an `animate-pulse` element counts as still loading.
+   */
+  --animate-beacon: beacon 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+
+  @keyframes beacon {
+    50% {
+      opacity: 0.5;
+    }
+  }
 }
 
 /*

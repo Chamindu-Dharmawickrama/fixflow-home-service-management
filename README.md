@@ -4,7 +4,7 @@
 
 It was built as a **self-initiated portfolio project** for one fictional business, _CoolBreeze Home Services_. It is not a commissioned system, has no clients, and every person, address, price and amount in the demo is fictional. [More on its status](#project-status-and-contribution-scope).
 
-![The business dashboard on the demo data](docs/screenshots/01-business-dashboard.png)
+![The public home page of the demo business](docs/screenshots/09-public-home.png)
 
 ## The problem it solves
 
@@ -24,20 +24,21 @@ flowchart LR
 
 ## Screenshots
 
-Real captures of the running application on its demo data, in the order of the walk-through ([how they are made](#retaking-the-screenshots)).
+Real captures of the running application on its demo data, taken on 2026-12-24 ([how they are made](#retaking-the-screenshots)). The picture above is the public home page.
 
-|                                                                                                                                                                       |                                                                                                                                                                               |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **1. Business dashboard.** Five live figures and a "needs attention" queue, read from the database. ![Business dashboard](docs/screenshots/01-business-dashboard.png) | **2. Public services.** The business's own website, filled from the settings and the service catalogue. ![Public services page](docs/screenshots/02-public-services.png)      |
-| **3. Quotation and approval.** What the customer reads, with the total and their decision. ![Quotation awaiting approval](docs/screenshots/03-quotation-approval.png) | **4. Work order.** A completed job: progress, appointment, what was done, the accepted scope and its history. ![Work order detail](docs/screenshots/04-work-order-detail.png) |
-| **5. Printable invoice.** The invoice document, with a PDF download and a print layout. ![Invoice](docs/screenshots/05-printable-invoice.png)                         | **6. Customer portal on a phone.** "Action required" comes first. ![Customer portal on a phone](docs/screenshots/06-customer-portal-mobile.png)                               |
+|                                                                                                                                                                       |                                                                                                                                                                                                         |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1. Business dashboard.** Five live figures and a "needs attention" queue, read from the database. ![Business dashboard](docs/screenshots/01-business-dashboard.png) | **2. Public services.** The business's own website, filled from the settings and the service catalogue. ![Public services page](docs/screenshots/02-public-services.png)                                |
+| **3. Quotation and approval.** What the customer reads, with the total and their decision. ![Quotation awaiting approval](docs/screenshots/03-quotation-approval.png) | **4. Work order.** A completed job: progress, appointment, what was done, the accepted scope, the technician's updates and its history. ![Work order detail](docs/screenshots/04-work-order-detail.png) |
+| **5. Printable invoice.** The invoice document, with a PDF download and a print layout. ![Invoice](docs/screenshots/05-printable-invoice.png)                         | **6. Customer portal on a phone.** "Action required" comes first. ![Customer portal on a phone](docs/screenshots/06-customer-portal-mobile.png)                                                         |
+| **7. Scheduling calendar.** Who is where, and when, with the jobs that still need a time. ![Job calendar, week view](docs/screenshots/07-job-calendar-week.png)       | **8. Technician area on a phone.** A booked visit, ready for its technician to start. ![A job in the technician area on a phone](docs/screenshots/08-technician-job-mobile.png)                         |
 
-One more, of the scheduling calendar: [`docs/screenshots/07-job-calendar-week.png`](docs/screenshots/07-job-calendar-week.png). The public photographs are credited stock images (see `apps/web/public/images/CREDITS.md`); everything else on screen is the application.
+The public photographs are credited stock images (see `apps/web/public/images/CREDITS.md`); everything else on screen is the application.
 
 ## Live demo
 
 - **Production demo: not published yet.** A public demo with published demo credentials and daily-reset data is the last release step and has not been done; this README will name its address when it exists.
-- **Hosted preview:** https://fixflow-preview.vercel.app is a deployment of the app on the same providers (Vercel, Render, Neon), used to check hosting. It has the base seed only (the business, five services, three demo accounts), not the full demo data, and its demo passwords are not published here. The free Render plan sleeps when idle, so the first visit can take up to a minute.
+- **Hosted preview:** https://fixflow-preview.vercel.app is a deployment of the app on the same providers (Vercel, Render, Neon), used to check hosting. Sign in as the admin, the customer Alex Morgan or the technician Jordan Lee with the [demo password](#demo-accounts). It has its own service list and only a few records, not the full demo data. The free Render plan sleeps when idle, so the first visit can take up to a minute.
 - **Run it yourself in about ten minutes:** [Quick start](#quick-start) below loads the full demo data on your machine.
 
 ## What it does
@@ -165,20 +166,22 @@ npm run test:e2e             # Playwright: the main journey on Chromium, Firefox
 
 ### Retaking the screenshots
 
-`npm run screenshots` retakes the pictures in `docs/screenshots/` from the running application: it starts its own servers on a database of demo data (`fixflow_e2e_screenshots`), signs in through the real form and finds each page by clicking. To photograph a deployed demo instead: `BASE_URL=https://<site> E2E_DEMO_ADMIN_PASSWORD=… E2E_DEMO_CUSTOMER_PASSWORD=… npm run screenshots`.
+`npm run screenshots` retakes the pictures in `docs/screenshots/` from the running application: it starts its own servers on a database of demo data (`fixflow_e2e_screenshots`), signs in through the real form and finds each page by clicking. To photograph a deployed demo instead: `BASE_URL=https://<site> E2E_DEMO_ADMIN_PASSWORD=… E2E_DEMO_CUSTOMER_PASSWORD=… E2E_DEMO_TECHNICIAN_PASSWORD=… npm run screenshots`.
 
 ## Demo accounts
 
 Ordinary accounts with local passwords; there is no special demo sign-in. With `NEXT_PUBLIC_DEMO_MODE=true` the sign-in page has a **Demo accounts** panel that fills in the real form.
 
-| Account                      | Email                        | Password (local development values) | What it can do                                                                                                                                                                                                                                                       |
-| ---------------------------- | ---------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Business admin: Morgan Reyes | `admin@demo.fixflow.test`    | `DemoAdmin-2026!`                   | Runs the business: requests, quotations, jobs, scheduling, technicians and their sign-in, invoices, payments, dashboard, exports                                                                                                                                     |
-| Customer: Alex Morgan        | `alex.morgan@example.test`   | `DemoCustomer-2026!`                | Sends requests, answers quotations, follows jobs and pays invoices. In the demo data Alex has a quotation to answer and an invoice to pay                                                                                                                            |
-| Customer: Priya Shah         | `priya.shah@example.test`    | `DemoCustomer-2026!`                | A second customer, to see that customers only ever see their own records                                                                                                                                                                                             |
-| Technician: Jordan Lee       | `jordan.lee@coolbreeze.test` | `DemoTechnician-2026!`              | Sees the jobs assigned to him and his finished work, starts and completes them, writes progress updates and reports issues. Only the technician on a job can start or complete it. His specialty is Air conditioning, so he is offered for the air-conditioning jobs |
+| Account                      | Email                        | Password on the hosted preview | Password after the quick start | What it can do                                                                                                                                                                                                                                                       |
+| ---------------------------- | ---------------------------- | ------------------------------ | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Business admin: Morgan Reyes | `admin@demo.fixflow.test`    | `FixflowA2026`                 | `DemoAdmin-2026!`              | Runs the business: requests, quotations, jobs, scheduling, technicians and their sign-in, invoices, payments, dashboard, exports                                                                                                                                     |
+| Customer: Alex Morgan        | `alex.morgan@example.test`   | `FixflowA2026`                 | `DemoCustomer-2026!`           | Sends requests, answers quotations, follows jobs and pays invoices. In the full demo data Alex has a quotation to answer and an invoice to pay                                                                                                                       |
+| Customer: Priya Shah         | `priya.shah@example.test`    | not available there            | `DemoCustomer-2026!`           | A second customer, to see that customers only ever see their own records                                                                                                                                                                                             |
+| Technician: Jordan Lee       | `jordan.lee@coolbreeze.test` | `FixflowA2026`                 | `DemoTechnician-2026!`         | Sees the jobs assigned to him and his finished work, starts and completes them, writes progress updates and reports issues. Only the technician on a job can start or complete it. His specialty is Air conditioning, so he is offered for the air-conditioning jobs |
 
-These passwords are **published on purpose** and belong to a throwaway local database; a hosted demo uses different values. **Safe demo use:** all data is fictional, and anyone using the shared admin account can read what other visitors enter, so please enter only fictional details. In demo mode the shared accounts cannot change their passwords, the shared admin cannot change the business name, logo or contact details, the shared accounts are limited to 60 changes in 10 minutes, each IP address to 3 sign-ups an hour, and email to the demo accounts is only logged.
+The quick-start passwords are the values in the two `.env.example` files; to use others, change `DEMO_*_PASSWORD` in `apps/server/.env` and `NEXT_PUBLIC_DEMO_*_PASSWORD` in `apps/web/.env.local` to match, then run `npm run db:seed`, which updates the accounts.
+
+All of these passwords are **published on purpose**: they open only fictional demo accounts, and the preview shows its own on the sign-in page. **Safe demo use:** all data is fictional, and anyone using the shared admin account can read what other visitors enter, so please enter only fictional details. In demo mode the shared accounts cannot change their passwords, the shared admin cannot change the business name, logo or contact details, the shared accounts are limited to 60 changes in 10 minutes, each IP address to 3 sign-ups an hour, and email to the demo accounts is only logged.
 
 A walk-through for a video or a live demonstration, with exact clicks, is in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
 
@@ -188,8 +191,8 @@ A walk-through for a video or a live demonstration, with exact clicks, is in [do
 - **Scheduling is deliberately simple:** no working hours, travel time or recurring availability ("free" means nothing is booked); the calendar has week, day and agenda views but no drag-and-drop or month view. Technicians are matched to a job only by its service category (no skill levels or priorities), and the customer's preferred day and window fill in the scheduling form as a starting point, not a rule.
 - **Email has no retry queue**, and a log-only email is recorded as logged, never sent. Quotation expiry and invoice overdue are applied when the data is next read.
 - **Not built:** email-address change, account deletion, file uploads, a full notifications page.
-- **Release status:** the production demo has not been released; the hosted preview has the base data only. The Google sign-in was checked by hand on the preview. **Real SMTP delivery has not been checked yet** (the preview sends no email); the email code is covered by the automated tests with the log transport.
-- **Dependency advisories:** `npm audit --omit=dev` currently reports advisories in packages reached through the Prisma CLI (`effect` and `cross-spawn`). They have not been upgraded yet, and should be before any public launch.
+- **Release status:** the production demo has not been released; the hosted preview has only a few records, not the full demo data. The Google sign-in was checked by hand on the preview. **Real SMTP delivery has not been checked yet** (the preview sends no email); the email code is covered by the automated tests with the log transport.
+- **Dependency advisories:** `npm audit --omit=dev` (2026-12-24) reports 6 advisories, one of them critical: in `cross-spawn`, in `axios`, and in `effect` and `mysql2`, which come with the Prisma CLI. They have not been fixed yet, and should be before any public launch.
 - **Test coverage notes:** the suites ran on Windows with Chromium, Firefox and WebKit (mobile widths are emulated; no real phone or Safari). A few older end-to-end tests are known to be flaky under load.
 - **Technicians** are told about their jobs in the app only (no email); an issue they report reaches the admins as a notification and on the job page, not on the dashboard.
 

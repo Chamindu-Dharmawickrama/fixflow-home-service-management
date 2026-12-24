@@ -120,7 +120,7 @@ The full reasoning is in [ARCHITECTURE.md](ARCHITECTURE.md); the API is in [API.
 | Evidence | Where |
 | --- | --- |
 | **Deployed demo** | **[Owner to complete: the production demo address, when it is published.]** A hosted preview with the base data (not the full demo data) has been used to check hosting. |
-| **Screenshots** | The [six captures](../README.md#screenshots) in `docs/screenshots/`, taken from the running application by `npm run screenshots`; a seventh shows the calendar |
+| **Screenshots** | The [nine captures](../README.md#screenshots) in `docs/screenshots/`, taken from the running application by `npm run screenshots` |
 | **Walk-through video** | **[Owner to complete: the link, once recorded.]** The script is [DEMO_SCRIPT.md](DEMO_SCRIPT.md) |
 | **Repository** | **[Owner to complete: the repository link, if it is public.]** |
 | **Documentation** | [README](../README.md), [ARCHITECTURE.md](ARCHITECTURE.md), [API.md](API.md), [DEPLOYMENT.md](DEPLOYMENT.md), [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) |

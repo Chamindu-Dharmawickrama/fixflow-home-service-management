@@ -15,13 +15,14 @@ import { NAVIGATION_TIMEOUT } from "../tests/helpers/layout.js";
  *   2. the public services page         5. a printable invoice
  *   3. a quotation awaiting approval    6. the customer portal on a phone
  *
- * plus a seventh, an extra: the calendar's busiest week (07). The showcase has few visits in any week, so
- * the calendar is a supplement to the work order, not the fourth picture.
+ * plus three extras: the calendar's busiest week (07; the showcase has few visits in any week, so it is a
+ * supplement to the work order, not the fourth picture), a job in the technician area on a phone (08)
+ * and the public home page (09).
  *
  * Reproducible: `npm run screenshots` (see `playwright.screenshots.config.ts` for the local and the hosted
  * mode). Every picture signs in through the real form with a published demo account and finds its page by
  * clicking, so nothing here needs a database. One desktop viewport (1440 × 900) and one phone (390 × 844 at
- * twice the density) are used throughout, and none of the six pages shows a password or a secret: the
+ * twice the density) are used throughout, and none of the pages shows a password or a secret: the
  * sign-in page, whose demo panel prints the published passwords, is never photographed.
  */
 
@@ -145,7 +146,7 @@ async function openBusiestWeek(page: Page): Promise<void> {
   await openCalendar(page, best.query);
 }
 
-test("1 and 2: the public services page, then the business dashboard", async ({
+test("9, 2 and 1: the home page, the public services page, then the business dashboard", async ({
   browser,
   baseURL,
 }) => {
@@ -154,6 +155,13 @@ test("1 and 2: the public services page, then the business dashboard", async ({
   const publicPage = await visitor.newPage();
   await openServices(publicPage);
   await shoot(publicPage, "02-public-services.png");
+
+  // 9 (an extra): the home page's first screen. The services are known to load by now.
+  await publicPage.goto("/");
+  await expect(
+    publicPage.getByRole("heading", { level: 1, name: /^Home repairs and maintenance/ }),
+  ).toBeVisible({ timeout: NAVIGATION_TIMEOUT });
+  await shoot(publicPage, "09-public-home.png");
   await visitor.close();
 
   const admin = await newContext(browser, baseURL, "desktop");
@@ -256,5 +264,31 @@ test("6: the customer portal on a phone", async ({ browser, baseURL }) => {
   const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
   expect(fits, "the phone view scrolls sideways").toBe(true);
   await shoot(page, "06-customer-portal-mobile.png");
+  await context.close();
+});
+
+test("8: a job in the technician area on a phone", async ({ browser, baseURL }) => {
+  const context = await newContext(browser, baseURL, "phone");
+  const page = await context.newPage();
+  await loginAs(page, "technician");
+  await page.goto("/technician");
+  await expect(page.getByRole("heading", { level: 1, name: "My jobs" })).toBeVisible({
+    timeout: NAVIGATION_TIMEOUT,
+  });
+  // His next booked visit, not the one under way: a job started today carries the hour the data was loaded.
+  await page
+    .getByRole("list", { name: "Assigned jobs" })
+    .getByRole("listitem")
+    .filter({ hasText: "Scheduled" })
+    .first()
+    .getByRole("link")
+    .click();
+  await expect(page.getByRole("heading", { level: 1, name: /^JOB-/ })).toBeVisible({
+    timeout: NAVIGATION_TIMEOUT,
+  });
+  await expect(page.getByRole("button", { name: "Start job" })).toBeVisible();
+  const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+  expect(fits, "the phone view scrolls sideways").toBe(true);
+  await shoot(page, "08-technician-job-mobile.png");
   await context.close();
 });

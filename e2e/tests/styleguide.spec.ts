@@ -192,11 +192,19 @@ test.describe("styleguide content", () => {
   test("uses a real page title and favicon", async ({ page }) => {
     await open(page, EXAMPLES[0] as Example);
     await expect(page).toHaveTitle("Styleguide · FixFlow");
-    const icon = await page.locator('link[rel="icon"]').first().getAttribute("href");
-    expect(icon).toContain("icon");
-    const response = await page.request.get(icon ?? "/icon.svg");
-    expect(response.status()).toBe(200);
-    expect(response.headers()["content-type"]).toContain("svg");
+    // The app ships the mark twice: the SVG, and an ICO rendered from it. Each is declared and served as
+    // its own type, whatever order the links come in.
+    const icons = [
+      { path: "/icon.svg", contentType: "image/svg+xml" },
+      { path: "/favicon.ico", contentType: "image/x-icon" },
+    ];
+    for (const { path, contentType } of icons) {
+      const link = page.locator(`link[rel="icon"][href^="${path}"]`);
+      await expect(link, path).toHaveCount(1);
+      const response = await page.request.get((await link.getAttribute("href")) ?? path);
+      expect(response.status(), path).toBe(200);
+      expect(response.headers()["content-type"], path).toContain(contentType);
+    }
   });
 });
 
